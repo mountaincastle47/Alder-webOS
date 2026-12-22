@@ -71,7 +71,7 @@ export function getFocusableElements(root: ParentNode = document): HTMLElement[]
 }
 
 function recordFocusMemory(el: HTMLElement): void {
-  if (el.closest(".nav-rail")) {
+  if (el.closest(".top-bar")) {
     lastNavFocus = el;
   } else if (el.closest(".main-content") && !el.closest(".modal-card") && !el.closest(".player-drawer")) {
     lastMainFocus = el;
@@ -148,24 +148,29 @@ export function moveTvFocus(dir: TvDirection): boolean {
 
   // ---- O(1) FAST PATHS (avoids querying 100+ DOM nodes on every keypress on TV SoC!) ----
   if (scope === document && active) {
-    const navRail = document.querySelector(".nav-rail") as HTMLElement | null;
-    if (navRail && navRail.contains(active)) {
-      if (dir === "up" || dir === "down") {
-        const navItems = Array.prototype.slice.call(navRail.querySelectorAll("button:not([disabled])")) as HTMLElement[];
+    const topBar = document.querySelector(".top-bar") as HTMLElement | null;
+    if (topBar && topBar.contains(active)) {
+      if (dir === "left" || dir === "right") {
+        const navItems = Array.prototype.slice.call(topBar.querySelectorAll("button:not([disabled])")) as HTMLElement[];
         const idx = navItems.indexOf(active);
-        const nextIdx = dir === "down" ? idx + 1 : idx - 1;
+        const nextIdx = dir === "right" ? idx + 1 : idx - 1;
         if (nextIdx >= 0 && nextIdx < navItems.length) {
           focusElement(navItems[nextIdx]);
         }
         return true;
       }
-      if (dir === "right") {
-        if (lastMainFocus && isElementVisible(lastMainFocus) && !navRail.contains(lastMainFocus)) {
+      if (dir === "down") {
+        if (lastMainFocus && isElementVisible(lastMainFocus) && !topBar.contains(lastMainFocus)) {
           focusElement(lastMainFocus);
           return true;
         }
         const main = document.querySelector(".main-content");
         if (main) {
+          const autoMain = main.querySelector('[data-autofocus="true"]') as HTMLElement | null;
+          if (autoMain && isElementVisible(autoMain)) {
+            focusElement(autoMain);
+            return true;
+          }
           const firstMain = getFocusableElements(main)[0];
           if (firstMain) {
             focusElement(firstMain);
@@ -189,17 +194,6 @@ export function moveTvFocus(dir: TvDirection): boolean {
       if (dir === "left") {
         if (idx > 0) {
           focusElement(railCards[idx - 1], "center");
-          return true;
-        }
-        if (navRail) {
-          const activeNav =
-            (navRail.querySelector(".nav-btn.active") as HTMLElement | null) ||
-            (lastNavFocus && isElementVisible(lastNavFocus) ? lastNavFocus : null) ||
-            (navRail.querySelector("button:not([disabled])") as HTMLElement | null);
-          if (activeNav) {
-            focusElement(activeNav);
-            return true;
-          }
         }
         return true;
       }
@@ -216,12 +210,12 @@ export function moveTvFocus(dir: TvDirection): boolean {
 
   recordFocusMemory(active);
 
-  const navRail = scope === document ? (document.querySelector(".nav-rail") as HTMLElement | null) : null;
-  const inMain = Boolean(scope === document && navRail && !navRail.contains(active));
+  const topBar = scope === document ? (document.querySelector(".top-bar") as HTMLElement | null) : null;
+  const inMain = Boolean(scope === document && topBar && !topBar.contains(active));
   const curRail = scope === document ? (active.closest(".rail-scroll") as HTMLElement | null) : null;
   const pool =
-    inMain && (dir === "up" || dir === "down") && navRail
-      ? candidates.filter((el) => !navRail.contains(el) && (!curRail || !curRail.contains(el)))
+    inMain && topBar
+      ? candidates.filter((el) => !topBar.contains(el) && (!curRail || (dir !== "up" && dir !== "down") || !curRail.contains(el)))
       : candidates;
 
   const curRect = active.getBoundingClientRect();
@@ -247,11 +241,12 @@ export function moveTvFocus(dir: TvDirection): boolean {
     return true;
   }
 
-  if (scope === document && dir === "left" && navRail && !navRail.contains(active)) {
+  if (scope === document && dir === "up" && topBar && !topBar.contains(active)) {
     const activeNav =
-      (navRail.querySelector(".nav-btn.active") as HTMLElement | null) ||
+      (topBar.querySelector(".top-bar-tab.active") as HTMLElement | null) ||
+      (topBar.querySelector(".top-bar-icon-btn.active") as HTMLElement | null) ||
       (lastNavFocus && isElementVisible(lastNavFocus) ? lastNavFocus : null) ||
-      (navRail.querySelector("button:not([disabled])") as HTMLElement | null);
+      (topBar.querySelector("button:not([disabled])") as HTMLElement | null);
     if (activeNav) {
       focusElement(activeNav);
       return true;

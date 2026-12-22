@@ -65,8 +65,10 @@ export const TRANSLATIONS = {
     "p2p.setting_title": "P2P / Torrent Streaming",
     "p2p.setting_desc": "Recommended on webOS: keep P2P off to show only direct HTTP / Debrid streams",
 
-    // NavRail
+    // TopBar
     "nav.home": "Home",
+    "nav.movies": "Movies",
+    "nav.shows": "Shows",
     "nav.discover": "Discover",
     "nav.anime": "Anime Schedule",
     "nav.library": "My Alder",
@@ -81,6 +83,7 @@ export const TRANSLATIONS = {
     "home.loading_catalogs": "Loading catalogs from your addons…",
     "home.airing_today": "Airing Today",
     "home.airing_season": "Popular Airing This Season",
+    "home.ok_to_open": "Press OK for details",
 
     // Discover
     "discover.title": "Discover",
@@ -388,6 +391,8 @@ export const TRANSLATIONS = {
     "nav.search": "검색",
     "nav.addons": "애드온",
     "nav.settings": "설정",
+    "nav.movies": "영화",
+    "nav.shows": "시리즈",
     "nav.switch_profile": "{name} — 프로필 전환",
 
     // 홈
@@ -396,6 +401,7 @@ export const TRANSLATIONS = {
     "home.loading_catalogs": "애드온에서 목록을 불러오는 중…",
     "home.airing_today": "오늘 방영 애니",
     "home.airing_season": "이번 분기 인기 애니",
+    "home.ok_to_open": "확인 키로 상세 보기",
 
     // 탐색
     "discover.title": "탐색",

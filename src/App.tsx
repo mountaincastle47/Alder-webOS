@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { NavRail, type NavTab } from "./components/NavRail";
+import { TopBar, type NavTab } from "./components/TopBar";
 import { PlayerOverlay, type EmbeddedTrackInfo } from "./components/PlayerOverlay";
 import { ProfilePicker } from "./components/ProfilePicker";
 import { SourcesModal } from "./components/SourcesModal";
@@ -214,8 +214,25 @@ export const App: React.FC = () => {
         return true;
       }
       if (tab !== "home") {
+        const activeEl = document.activeElement as HTMLElement | null;
+        const inTopBar = Boolean(activeEl && activeEl.closest(".top-bar"));
+        if (!inTopBar && ["movies", "shows", "discover", "library", "anime"].includes(tab)) {
+          const topActive = document.querySelector(".top-bar .top-bar-tab.active") as HTMLElement | null;
+          if (topActive) {
+            topActive.focus();
+            return true;
+          }
+        }
         setTab("home");
         return true;
+      }
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (activeEl && activeEl.closest(".main-content")) {
+        const topActive = document.querySelector(".top-bar .top-bar-tab.active") as HTMLElement | null;
+        if (topActive) {
+          topActive.focus();
+          return true;
+        }
       }
       if (platformBack()) {
         return true;
@@ -1104,12 +1121,21 @@ export const App: React.FC = () => {
   const hideRatings = activeProfile.settings.ratingsDisplay === "off";
   const inLibrary = selectedItem ? libraryItems.some((l) => l.id === selectedItem.id) : false;
 
+  const movieCw = continueWatching.filter((x) => x.type === "movie");
+  const showCw = continueWatching.filter((x) => x.type === "series");
+  const movieRails = rails
+    .map((r) => ({ title: r.title, items: r.items.filter((x) => x.type === "movie") }))
+    .filter((r) => r.items.length > 0);
+  const showRails = rails
+    .map((r) => ({ title: r.title, items: r.items.filter((x) => x.type === "series") }))
+    .filter((r) => r.items.length > 0);
+
   return (
     <div className="app-shell">
-      {/* Unmount NavRail & 100+ posters while fullscreen video plays for max CineBeam Q FPS */}
+      {/* Unmount TopBar & 100+ posters while fullscreen video plays for max CineBeam Q FPS */}
       {!session && (
         <>
-          <NavRail
+          <TopBar
             activeTab={tab}
             profile={activeProfile}
             autoHide={activeProfile.settings.autoHideNav}
@@ -1155,6 +1181,46 @@ export const App: React.FC = () => {
             hideRatings={hideRatings}
             continueWatching={continueWatching}
             rails={rails}
+            loading={loadingCatalogs}
+            onOpenDetails={(item) => setSelectedItem(item)}
+            onPlayNow={(item) => {
+              const vid = item._progress?.videoId || item.id;
+              const start = item._progress?.nextEpisodePending ? 0 : (item._progress?.timeOffset || 0);
+              void openPlayOrSources(item, vid, false, undefined, start);
+            }}
+            onShowSources={(item) => {
+              const vid = item._progress?.videoId || item.id;
+              void openPlayOrSources(item, vid, true, undefined, 0);
+            }}
+          />
+        ) : tab === "movies" ? (
+          <HomePage
+            heading={t("nav.movies")}
+            hero={(movieRails[0] && movieRails[0].items[0]) || null}
+            hideHero={heroSource === "off"}
+            hideRatings={hideRatings}
+            continueWatching={movieCw}
+            rails={movieRails}
+            loading={loadingCatalogs}
+            onOpenDetails={(item) => setSelectedItem(item)}
+            onPlayNow={(item) => {
+              const vid = item._progress?.videoId || item.id;
+              const start = item._progress?.nextEpisodePending ? 0 : (item._progress?.timeOffset || 0);
+              void openPlayOrSources(item, vid, false, undefined, start);
+            }}
+            onShowSources={(item) => {
+              const vid = item._progress?.videoId || item.id;
+              void openPlayOrSources(item, vid, true, undefined, 0);
+            }}
+          />
+        ) : tab === "shows" ? (
+          <HomePage
+            heading={t("nav.shows")}
+            hero={(showRails[0] && showRails[0].items[0]) || null}
+            hideHero={heroSource === "off"}
+            hideRatings={hideRatings}
+            continueWatching={showCw}
+            rails={showRails}
             loading={loadingCatalogs}
             onOpenDetails={(item) => setSelectedItem(item)}
             onPlayNow={(item) => {

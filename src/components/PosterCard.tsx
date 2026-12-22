@@ -5,82 +5,120 @@ import type { MetaPreview } from "../services/types";
 
 interface Props {
   item: MetaPreview;
+  wide?: boolean;
+  autoFocus?: boolean;
   hideRatings?: boolean;
+  onFocusItem?: (item: MetaPreview) => void;
   onOpen: (item: MetaPreview) => void;
   onPlay: (item: MetaPreview) => void;
 }
 
 /**
- * Lean TV-optimized PosterCard: zero hover portals, zero global scroll/wheel
- * listeners, CSS containment via `.poster-card`, clean broken-image fallback.
+ * Alder TV "House Lights" media card:
+ * - Portrait 2:3 for catalog rows
+ * - Wide 16:9 with bottom title scrim and tungsten progress bar for Continue Watching
+ * - Triggers focus-driven hero updates on D-pad focus / mouse hover
  */
-export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOpen, onPlay }) => {
-  const { t } = useI18n();
-  const [imgFailed, setImgFailed] = useState(false);
-  const progressPct =
-    item._progress && item._progress.duration > 0
-      ? Math.min(100, Math.round((item._progress.timeOffset / item._progress.duration) * 100))
-      : 0;
+export const PosterCard: React.FC<Props> = React.memo(
+  ({ item, wide, autoFocus, hideRatings, onFocusItem, onOpen, onPlay }) => {
+    const { t } = useI18n();
+    const [imgFailed, setImgFailed] = useState(false);
+    const imgSrc = wide ? item.background || item.poster : item.poster || item.background;
+    const progressPct =
+      item._progress && item._progress.duration > 0
+        ? Math.min(100, Math.round((item._progress.timeOffset / item._progress.duration) * 100))
+        : 0;
 
-  useEffect(() => {
-    setImgFailed(false);
-  }, [item.poster]);
+    useEffect(() => {
+      setImgFailed(false);
+    }, [imgSrc]);
 
-  const typeLabel = item.type === "series" ? t("common.series") : t("common.films");
+    const typeLabel = item.type === "series" ? t("common.series") : t("common.films");
+    const subLine =
+      item._progress &&
+      item._progress.season !== undefined &&
+      item._progress.episode !== undefined
+        ? `S${item._progress.season} · E${item._progress.episode}${progressPct > 0 ? ` · ${progressPct}%` : ""}`
+        : `${item.releaseInfo || item.year || typeLabel}${
+            !hideRatings && item.imdbRating ? ` · ★ ${item.imdbRating}` : ""
+          }`;
 
-  return (
-    <div
-      className="poster-card"
-      role="button"
-      tabIndex={0}
-      data-focusable="true"
-      onClick={() => onOpen(item)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          onOpen(item);
-        }
-      }}
-    >
-      <div className="poster-img-wrap">
-        {item.poster && !imgFailed ? (
-          <img
-            src={item.poster}
-            alt={item.name}
-            loading="lazy"
-            decoding="async"
-            onError={() => setImgFailed(true)}
-          />
-        ) : (
-          <div style={{ padding: 14, fontSize: 13, color: "var(--text-muted)" }}>{item.name}</div>
-        )}
-        <button
-          type="button"
-          className="poster-play-badge"
-          tabIndex={-1}
-          data-tv-ignore="true"
-          title={t("common.play")}
-          aria-label={t("common.play")}
-          onClick={(e) => {
-            e.stopPropagation();
+    return (
+      <div
+        className={`poster-card ${wide ? "wide" : ""}`}
+        role="button"
+        tabIndex={0}
+        data-focusable="true"
+        data-autofocus={autoFocus ? "true" : undefined}
+        onFocus={() => {
+          if (onFocusItem) onFocusItem(item);
+        }}
+        onMouseEnter={() => {
+          if (onFocusItem) onFocusItem(item);
+        }}
+        onClick={() => onOpen(item)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.keyCode === 13) {
+            e.preventDefault();
+            onOpen(item);
+          } else if (e.keyCode === 415) {
+            e.preventDefault();
             onPlay(item);
-          }}
-        >
-          <Play size={16} fill="currentColor" />
-        </button>
-        {progressPct > 0 && (
-          <div className="poster-progress">
-            <div className="poster-progress-bar" style={{ width: `${progressPct}%` }} />
-          </div>
+          }
+        }}
+      >
+        <div className="poster-img-wrap">
+          {imgSrc && !imgFailed ? (
+            <img
+              src={imgSrc}
+              alt={item.name}
+              loading="lazy"
+              decoding="async"
+              onError={() => setImgFailed(true)}
+            />
+          ) : (
+            <div style={{ padding: 14, fontSize: 13, color: "var(--text-muted)" }}>{item.name}</div>
+          )}
+
+          {wide && <div className="poster-wide-scrim" />}
+          {wide && (
+            <div className="poster-wide-meta">
+              <div className="poster-wide-title">{item.name}</div>
+              <div className="poster-wide-sub">{subLine}</div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="poster-play-badge"
+            tabIndex={-1}
+            data-tv-ignore="true"
+            title={t("common.play")}
+            aria-label={t("common.play")}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPlay(item);
+            }}
+          >
+            <Play size={16} fill="currentColor" />
+          </button>
+
+          {progressPct > 0 && (
+            <div className="poster-progress">
+              <div className="poster-progress-bar" style={{ width: `${progressPct}%` }} />
+            </div>
+          )}
+        </div>
+
+        {!wide && (
+          <>
+            <div className="poster-title">{item.name}</div>
+            <div className="poster-sub">{subLine}</div>
+          </>
         )}
+
+        <div className="poster-focus-bar" aria-hidden="true" />
       </div>
-      <div className="poster-title">{item.name}</div>
-      <div className="poster-sub">
-        {item._progress?.season !== undefined && item._progress?.episode !== undefined
-          ? `S${item._progress.season} · E${item._progress.episode}${progressPct > 0 ? ` · ${progressPct}%` : ""}`
-          : item.releaseInfo || item.year || typeLabel}
-        {!hideRatings && item.imdbRating ? ` · ★ ${item.imdbRating}` : ""}
-      </div>
-    </div>
-  );
-});
+    );
+  }
+);

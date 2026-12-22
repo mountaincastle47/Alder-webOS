@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Info, ListFilter, Play, Sparkles, Star } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { Info, ListFilter, Play, Star } from "lucide-react";
 import { PosterCard } from "../components/PosterCard";
-import { extractFilmGlow } from "../services/ambientGlow";
 import { useI18n } from "../services/i18n";
 import type { MetaPreview } from "../services/types";
 
@@ -27,7 +26,6 @@ interface Props {
 export const HomePage: React.FC<Props> = ({
   heading,
   hero,
-  heroItems,
   hideHero,
   hideRatings,
   continueWatching,
@@ -39,155 +37,113 @@ export const HomePage: React.FC<Props> = ({
 }) => {
   const { lang, t, tGenre, tCatalogTitle } = useI18n();
   const fmtRuntime = (rt?: string) => (rt && lang === "ko" ? rt.replace(/\s*min(?:utes?|s)?\b/gi, "분") : rt);
-  const slides = hideHero ? [] : heroItems && heroItems.length > 0 ? heroItems : hero ? [hero] : [];
-  const [slideIdx, setSlideIdx] = useState(0);
-  const [hoverHero, setHoverHero] = useState(false);
-  const [glow, setGlow] = useState("rgba(107, 138, 255, 0.22)");
 
-  const currentHero = slides[slideIdx % Math.max(slides.length, 1)] || null;
-
-  useEffect(() => {
-    setSlideIdx(0);
-  }, [slides.length, heading]);
+  const firstItem = continueWatching[0] || (rails[0] && rails[0].items[0]) || hero || null;
+  const [focusedItem, setFocusedItem] = useState<MetaPreview | null>(firstItem);
+  const [backdropUrl, setBackdropUrl] = useState<string | undefined>(
+    firstItem ? firstItem.background || firstItem.poster : undefined
+  );
 
   useEffect(() => {
-    if (slides.length <= 1 || hoverHero) return;
-    const id = window.setInterval(() => {
-      setSlideIdx((prev) => (prev + 1) % slides.length);
-    }, 12_000);
-    return () => window.clearInterval(id);
-  }, [slides.length, hoverHero]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const art = currentHero?.background || currentHero?.poster;
-    extractFilmGlow(art).then((g) => {
-      if (!cancelled) setGlow(g);
+    setFocusedItem((prev) => {
+      if (prev) {
+        const stillInCw = continueWatching.some((x) => x.id === prev.id);
+        const stillInRails = rails.some((r) => r.items.some((x) => x.id === prev.id));
+        if (stillInCw || stillInRails) return prev;
+      }
+      return firstItem;
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentHero?.id]);
+  }, [heading, firstItem?.id, continueWatching.length, rails.length]);
+
+  const activeHero = hideHero ? null : focusedItem || firstItem;
+  const desiredBackdrop = activeHero ? activeHero.background || activeHero.poster : undefined;
+
+  // Debounce backdrop image decode by 140ms so rapid D-pad holds stay silky smooth on TV SoCs
+  useEffect(() => {
+    if (!desiredBackdrop) {
+      setBackdropUrl(undefined);
+      return;
+    }
+    const id = window.setTimeout(() => {
+      setBackdropUrl(desiredBackdrop);
+    }, 140);
+    return () => window.clearTimeout(id);
+  }, [desiredBackdrop]);
+
+  const handleFocusItem = useCallback((item: MetaPreview) => {
+    setFocusedItem(item);
+  }, []);
+
+  const hasAnyCards = continueWatching.length > 0 || rails.some((r) => r.items.length > 0);
 
   return (
-    <div style={{ "--glow": glow } as React.CSSProperties}>
-      {currentHero ? (
-        <section
-          className="hero-stage"
-          onMouseEnter={() => setHoverHero(true)}
-          onMouseLeave={() => setHoverHero(false)}
-        >
-          {(currentHero.background || currentHero.poster) && (
+    <div className="browse-stage-root">
+      {!hideHero && (
+        <div className="browse-backdrop" aria-hidden="true">
+          {backdropUrl && (
             <img
-              className="hero-backdrop"
-              src={currentHero.background || currentHero.poster}
-              alt={currentHero.name}
+              className="browse-backdrop-img"
+              src={backdropUrl}
+              alt=""
               decoding="async"
             />
           )}
-          <div className="hero-glow" />
+          <div className="browse-backdrop-shade" />
+        </div>
+      )}
+
+      {activeHero ? (
+        <section className="browse-hero">
           <div className="hero-info">
-            <div className="hero-kicker">
-              <Sparkles size={13} />
-              {heading || t("home.featured_tonight")}
-            </div>
-            {currentHero.logo ? (
-              <img className="hero-logo" src={currentHero.logo} alt={currentHero.name} decoding="async" />
+            {heading && <div className="hero-kicker">{heading}</div>}
+            {activeHero.logo ? (
+              <img className="hero-logo" src={activeHero.logo} alt={activeHero.name} decoding="async" />
             ) : (
-              <h1 className="hero-title">{currentHero.name}</h1>
+              <h1 className="hero-title">{activeHero.name}</h1>
             )}
             <div className="hero-meta">
-              {currentHero.releaseInfo && <span>{currentHero.releaseInfo}</span>}
-              {currentHero.runtime && <span>· {fmtRuntime(currentHero.runtime)}</span>}
-              {!hideRatings && currentHero.imdbRating && (
+              {activeHero.releaseInfo && <span>{activeHero.releaseInfo}</span>}
+              {activeHero.runtime && <span>· {fmtRuntime(activeHero.runtime)}</span>}
+              {!hideRatings && activeHero.imdbRating && (
                 <span className="rating-pill">
-                  <Star size={12} fill="#fbbf24" color="#fbbf24" /> IMDb {currentHero.imdbRating}
+                  <Star size={12} fill="#F3D9B1" color="#F3D9B1" /> IMDb {activeHero.imdbRating}
                 </span>
               )}
-              {currentHero.genres?.slice(0, 3).map((g) => (
-                <span key={g} className="badge-chip">
-                  {tGenre(g)}
-                </span>
-              ))}
+              {activeHero.genres &&
+                activeHero.genres.slice(0, 3).map((g) => (
+                  <span key={g} className="badge-chip">
+                    {tGenre(g)}
+                  </span>
+                ))}
             </div>
-            {currentHero.description && (
+            {activeHero.description && (
               <p className="hero-desc">
-                {currentHero.description.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")}
+                {activeHero.description.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")}
               </p>
             )}
             <div className="btn-row">
-              <button className="btn-primary" data-autofocus="true" onClick={() => onPlayNow(currentHero)}>
-                <Play size={16} fill="currentColor" />
-                {currentHero._progress ? t("common.resume") : t("common.play")}
+              <button type="button" className="btn-primary" onClick={() => onPlayNow(activeHero)}>
+                <Play size={15} fill="currentColor" />
+                {activeHero._progress ? t("common.resume") : t("common.play")}
               </button>
-              <button className="btn-secondary" onClick={() => onShowSources(currentHero)}>
-                <ListFilter size={16} /> {t("common.sources")}
+              <button type="button" className="btn-secondary" onClick={() => onShowSources(activeHero)}>
+                <ListFilter size={15} /> {t("common.sources")}
               </button>
-              <button className="btn-secondary" onClick={() => onOpenDetails(currentHero)}>
-                <Info size={16} /> {t("common.details")}
+              <button type="button" className="btn-secondary" onClick={() => onOpenDetails(activeHero)}>
+                <Info size={15} /> {t("common.details")}
               </button>
+              <span className="browse-hero-hint">{t("home.ok_to_open")}</span>
             </div>
           </div>
-
-          {slides.length > 1 && (
-            <div
-              style={{
-                position: "absolute",
-                right: 48,
-                bottom: 42,
-                zIndex: 5,
-                display: "flex",
-                alignItems: "center",
-              }}
-            >
-              <button
-                className="nav-btn"
-                tabIndex={-1}
-                data-tv-ignore="true"
-                style={{ width: 34, height: 34, background: "rgba(0,0,0,0.45)", marginRight: 8 }}
-                onClick={() => setSlideIdx((prev) => (prev - 1 + slides.length) % slides.length)}
-              >
-                <ChevronLeft size={16} />
-              </button>
-              {slides.map((_, i) => (
-                <button
-                  key={i}
-                  tabIndex={-1}
-                  data-tv-ignore="true"
-                  onClick={() => setSlideIdx(i)}
-                  style={{
-                    width: i === slideIdx % slides.length ? 20 : 7,
-                    height: 7,
-                    marginRight: 8,
-                    borderRadius: 999,
-                    border: "none",
-                    cursor: "pointer",
-                    background:
-                      i === slideIdx % slides.length ? "#f3f4f7" : "rgba(255,255,255,0.3)",
-                    transition: "all 0.2s ease",
-                  }}
-                />
-              ))}
-              <button
-                className="nav-btn"
-                tabIndex={-1}
-                data-tv-ignore="true"
-                style={{ width: 34, height: 34, background: "rgba(0,0,0,0.45)" }}
-                onClick={() => setSlideIdx((prev) => (prev + 1) % slides.length)}
-              >
-                <ChevronRight size={16} />
-              </button>
-            </div>
-          )}
         </section>
       ) : (
-        <div style={{ padding: "36px 56px 12px" }}>
+        <div style={{ padding: "96px 56px 12px", position: "relative", zIndex: 2 }}>
           <h1 className="page-heading">{heading || t("nav.home")}</h1>
         </div>
       )}
 
       <div className="rails-container">
-        {loading && rails.length === 0 && (
+        {loading && !hasAnyCards && (
           <div style={{ color: "var(--text-muted)", padding: "24px 0" }}>
             {t("home.loading_catalogs")}
           </div>
@@ -199,11 +155,14 @@ export const HomePage: React.FC<Props> = ({
               <h2 className="rail-title">{t("home.continue_watching")}</h2>
             </div>
             <div className="rail-scroll">
-              {continueWatching.map((item) => (
+              {continueWatching.map((item, idx) => (
                 <PosterCard
                   key={`cw-${item.id}`}
                   item={item}
+                  wide={true}
+                  autoFocus={idx === 0}
                   hideRatings={hideRatings}
+                  onFocusItem={handleFocusItem}
                   onOpen={onOpenDetails}
                   onPlay={onPlayNow}
                 />
@@ -212,17 +171,19 @@ export const HomePage: React.FC<Props> = ({
           </div>
         )}
 
-        {rails.map((rail, idx) => (
-          <div key={`${rail.title}-${idx}`}>
+        {rails.map((rail, rIdx) => (
+          <div key={`${rail.title}-${rIdx}`}>
             <div className="rail-header">
               <h2 className="rail-title">{tCatalogTitle(rail.title)}</h2>
             </div>
             <div className="rail-scroll">
-              {rail.items.map((item) => (
+              {rail.items.map((item, cIdx) => (
                 <PosterCard
-                  key={`${idx}-${item.id}`}
+                  key={`${rIdx}-${item.id}`}
                   item={item}
+                  autoFocus={continueWatching.length === 0 && rIdx === 0 && cIdx === 0}
                   hideRatings={hideRatings}
+                  onFocusItem={handleFocusItem}
                   onOpen={onOpenDetails}
                   onPlay={onPlayNow}
                 />

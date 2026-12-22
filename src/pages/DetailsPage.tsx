@@ -200,7 +200,7 @@ export const DetailsPage: React.FC<Props> = ({
 
         <button
           className="btn-secondary"
-          style={{ position: "absolute", top: 24, left: 56, zIndex: 5, padding: "8px 16px" }}
+          style={{ position: "absolute", top: 90, left: 56, zIndex: 5, padding: "8px 16px" }}
           onClick={onBack}
         >
           <ArrowLeft size={16} /> {t("common.back")}
