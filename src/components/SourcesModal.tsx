@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { Check, Play, X } from "lucide-react";
 import { useI18n } from "../services/i18n";
+import { focusInitialInScope } from "../services/tvNav";
 import type { RankedStream } from "../services/types";
 
 interface Props {
@@ -23,6 +24,11 @@ export const SourcesModal: React.FC<Props> = ({
   onClose,
 }) => {
   const { t } = useI18n();
+
+  useEffect(() => {
+    const id = window.setTimeout(() => focusInitialInScope(), 30);
+    return () => window.clearTimeout(id);
+  }, [loading, streams.length]);
 
   const formatWarning = (s: RankedStream): string | null => {
     if (!s.codecWarningCode) return null;
@@ -50,6 +56,7 @@ export const SourcesModal: React.FC<Props> = ({
           <div style={{ display: "flex", alignItems: "center" }}>
             <button
               type="button"
+              data-autofocus={streams.length === 0 ? "true" : undefined}
               className={`p2p-toggle-btn ${disableP2P ? "off" : "on"}`}
               style={{ marginRight: 10 }}
               onClick={onToggleP2P}
@@ -97,6 +104,7 @@ export const SourcesModal: React.FC<Props> = ({
                     role="button"
                     tabIndex={0}
                     data-focusable="true"
+                    data-autofocus={idx === 0 ? "true" : undefined}
                     onClick={() => onPick(idx)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {

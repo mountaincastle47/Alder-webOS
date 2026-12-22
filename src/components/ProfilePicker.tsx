@@ -12,6 +12,7 @@ import {
   verifyPin,
 } from "../services/profiles";
 import { createLink, loginWithPassword, readLink } from "../services/stremio";
+import { focusInitialInScope, isBackKey } from "../services/tvNav";
 import type { Profile, StreamPreference } from "../services/types";
 
 interface Props {
@@ -59,6 +60,31 @@ export const ProfilePicker: React.FC<Props> = ({
   const [tmdbError, setTmdbError] = useState("");
   const [mdblistError, setMdblistError] = useState("");
   const [verifyingKeys, setVerifyingKeys] = useState(false);
+
+  // Auto-focus first control whenever picker or any sub-modal opens
+  useEffect(() => {
+    const id = window.setTimeout(() => focusInitialInScope(), 40);
+    return () => window.clearTimeout(id);
+  }, [adding, wizardProfile?.id, pinTarget?.id, renameTarget?.id, profiles.length]);
+
+  // Back button closes sub-modals cleanly on LG remote
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isBackKey(e)) return;
+      if (renameTarget) {
+        setRenameTarget(null);
+        e.preventDefault();
+      } else if (pinTarget) {
+        setPinTarget(null);
+        e.preventDefault();
+      } else if (adding) {
+        setAdding(false);
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [adding, pinTarget, renameTarget]);
 
   useEffect(() => {
     if (!adding || authMode !== "qr") return;
@@ -298,11 +324,14 @@ export const ProfilePicker: React.FC<Props> = ({
                   {t("settings.codec_safe_desc")}
                 </div>
               </div>
-              <input
-                type="checkbox"
-                checked={codecSafe}
-                onChange={(e) => setCodecSafe(e.target.checked)}
-              />
+              <button
+                type="button"
+                className={`tv-switch ${codecSafe ? "on" : "off"}`}
+                onClick={() => setCodecSafe(!codecSafe)}
+              >
+                <span className="sw-dot" />
+                {codecSafe ? (lang === "ko" ? "켜짐" : "ON") : (lang === "ko" ? "꺼짐" : "OFF")}
+              </button>
             </div>
 
             <div className="setting-row">
@@ -312,11 +341,14 @@ export const ProfilePicker: React.FC<Props> = ({
                   {t("settings.oled_desc")}
                 </div>
               </div>
-              <input
-                type="checkbox"
-                checked={oled}
-                onChange={(e) => setOled(e.target.checked)}
-              />
+              <button
+                type="button"
+                className={`tv-switch ${oled ? "on" : "off"}`}
+                onClick={() => setOled(!oled)}
+              >
+                <span className="sw-dot" />
+                {oled ? (lang === "ko" ? "켜짐" : "ON") : (lang === "ko" ? "꺼짐" : "OFF")}
+              </button>
             </div>
 
             <div className="setting-row">
@@ -363,7 +395,7 @@ export const ProfilePicker: React.FC<Props> = ({
           </div>
 
           <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <button className="btn-primary" onClick={finishWizard} disabled={verifyingKeys}>
+            <button className="btn-primary" data-autofocus="true" onClick={finishWizard} disabled={verifyingKeys}>
               {verifyingKeys ? t("profile.wizard_verifying") : t("profile.wizard_finish")}
             </button>
           </div>
@@ -384,9 +416,9 @@ export const ProfilePicker: React.FC<Props> = ({
       </p>
 
       <div className="profiles-grid">
-        {profiles.map((p) => (
+        {profiles.map((p, idx) => (
           <div key={p.id} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-            <button className="profile-tile" onClick={() => handleTileClick(p)}>
+            <button className="profile-tile" data-autofocus={idx === 0 ? "true" : undefined} onClick={() => handleTileClick(p)}>
               <div className="profile-avatar-lg" style={{ background: p.color }}>
                 {p.name.slice(0, 1).toUpperCase()}
               </div>
@@ -418,6 +450,7 @@ export const ProfilePicker: React.FC<Props> = ({
         {profiles.length < MAX_PROFILES && (
           <button
             className="profile-tile"
+            data-autofocus={profiles.length === 0 ? "true" : undefined}
             onClick={() => {
               setAdding(true);
               setError("");

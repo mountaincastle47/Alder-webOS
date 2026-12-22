@@ -1161,3 +1161,86 @@ select:focus,
   background: #f3f4f7;
   color: #0b0c0f;
 }
+
+/* ---- TV-Grade Focus Rings & Pill Toggle Switches (v1.2.2) ---- */
+button:focus,
+a:focus,
+input:focus,
+select:focus,
+[data-focusable="true"]:focus {
+  outline: 3px solid #ffffff !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px rgba(107, 138, 255, 0.5) !important;
+}
+
+.poster-card:focus,
+.profile-tile:focus,
+.episode-card:focus {
+  transform: scale(1.045);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  z-index: 10;
+  position: relative;
+  border-radius: 14px;
+}
+
+.poster-card:focus .poster-img-wrap {
+  border-color: #ffffff;
+}
+
+.btn-primary:focus,
+.btn-secondary:focus,
+.tab-btn:focus,
+.nav-btn:focus,
+.drawer-item:focus,
+.p2p-toggle-btn:focus,
+.tv-switch:focus {
+  transform: scale(1.04);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.source-row:focus {
+  background: rgba(107, 138, 255, 0.25) !important;
+}
+
+.tv-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 84px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.tv-switch.on {
+  background: rgba(107, 138, 255, 0.28);
+  border: 1.5px solid #8fa8ff;
+  color: #ffffff;
+}
+
+.tv-switch.off {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  color: rgba(243, 244, 247, 0.72);
+}
+
+.tv-switch .sw-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  margin-right: 8px;
+  flex-shrink: 0;
+}
+
+.tv-switch.on .sw-dot {
+  background: #4ade80;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.8);
+}
+
+.tv-switch.off .sw-dot {
+  background: #9ca3af;
+}

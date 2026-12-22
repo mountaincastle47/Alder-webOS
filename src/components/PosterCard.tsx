@@ -73,6 +73,8 @@ export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOp
         <button
           type="button"
           className="poster-play-badge"
+          tabIndex={-1}
+          data-tv-ignore="true"
           title={t("common.play")}
           aria-label={t("common.play")}
           onClick={(e) => {

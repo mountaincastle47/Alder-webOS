@@ -8,6 +8,7 @@ import {
   serializeLangPrefs,
   WORLD_LANGUAGES,
 } from "../services/languages";
+import { focusInitialInScope, isBackKey } from "../services/tvNav";
 
 interface Props {
   value: string;
@@ -19,18 +20,36 @@ export const LanguageDropdown: React.FC<Props> = ({ value, onChange }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const selectedCodes = useMemo(() => parseLangPrefs(value), [value]);
 
   useEffect(() => {
     if (!open) return;
+    const focusTimer = window.setTimeout(() => {
+      const menu = containerRef.current?.querySelector(".lang-dropdown-menu");
+      if (menu) focusInitialInScope(menu);
+    }, 30);
     const onDocClick = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (isBackKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        window.setTimeout(() => triggerRef.current?.focus(), 10);
+      }
+    };
     document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener("mousedown", onDocClick);
+      window.removeEventListener("keydown", onKey, true);
+    };
   }, [open]);
 
   const filtered = useMemo(() => {
@@ -75,6 +94,7 @@ export const LanguageDropdown: React.FC<Props> = ({ value, onChange }) => {
   return (
     <div ref={containerRef} style={{ position: "relative", minWidth: 250 }}>
       <button
+        ref={triggerRef}
         type="button"
         className="select-field"
         onClick={() => setOpen((o) => !o)}
@@ -97,6 +117,7 @@ export const LanguageDropdown: React.FC<Props> = ({ value, onChange }) => {
 
       {open && (
         <div
+          className="lang-dropdown-menu"
           style={{
             position: "absolute",
             right: 0,
@@ -117,7 +138,6 @@ export const LanguageDropdown: React.FC<Props> = ({ value, onChange }) => {
               placeholder={t("sub.lang_search")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              autoFocus
             />
           </div>
           <div style={{ maxHeight: 280, overflowY: "auto" }}>

@@ -116,7 +116,7 @@ export const HomePage: React.FC<Props> = ({
               </p>
             )}
             <div className="btn-row">
-              <button className="btn-primary" onClick={() => onPlayNow(currentHero)}>
+              <button className="btn-primary" data-autofocus="true" onClick={() => onPlayNow(currentHero)}>
                 <Play size={16} fill="currentColor" />
                 {currentHero._progress ? t("common.resume") : t("common.play")}
               </button>
@@ -142,6 +142,8 @@ export const HomePage: React.FC<Props> = ({
             >
               <button
                 className="nav-btn"
+                tabIndex={-1}
+                data-tv-ignore="true"
                 style={{ width: 34, height: 34, background: "rgba(0,0,0,0.45)", marginRight: 8 }}
                 onClick={() => setSlideIdx((prev) => (prev - 1 + slides.length) % slides.length)}
               >
@@ -150,6 +152,8 @@ export const HomePage: React.FC<Props> = ({
               {slides.map((_, i) => (
                 <button
                   key={i}
+                  tabIndex={-1}
+                  data-tv-ignore="true"
                   onClick={() => setSlideIdx(i)}
                   style={{
                     width: i === slideIdx % slides.length ? 20 : 7,
@@ -166,6 +170,8 @@ export const HomePage: React.FC<Props> = ({
               ))}
               <button
                 className="nav-btn"
+                tabIndex={-1}
+                data-tv-ignore="true"
                 style={{ width: 34, height: 34, background: "rgba(0,0,0,0.45)" }}
                 onClick={() => setSlideIdx((prev) => (prev + 1) % slides.length)}
               >

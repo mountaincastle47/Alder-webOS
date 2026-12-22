@@ -68,7 +68,7 @@ import {
   mergeTimelineMarkers,
   shouldAutoSkipOutro,
 } from "./services/timelineMarkers";
-import { installGlobalTvNav } from "./services/tvNav";
+import { focusInitialInScope, installGlobalTvNav } from "./services/tvNav";
 import type {
   AddonSubtitle,
   MetaPreview,
@@ -175,6 +175,13 @@ export const App: React.FC = () => {
   useEffect(() => {
     setSearchState({ query: "", results: [], typeFilter: "all" });
   }, [activeProfile?.id]);
+
+  // Auto-focus first meaningful element whenever navigating between screens
+  useEffect(() => {
+    if (!activeProfile || session || sourcesModal) return;
+    const id = window.setTimeout(() => focusInitialInScope(), 60);
+    return () => window.clearTimeout(id);
+  }, [activeProfile?.id, tab, selectedItem?.id, Boolean(session), Boolean(sourcesModal)]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);

@@ -34,6 +34,7 @@ import {
   type TranslationKey,
 } from "./i18n";
 import { WORLD_LANGUAGES } from "./languages";
+import { getDirectionFromEvent, isBackKey, WEBOS_KEY } from "./tvNav";
 
 afterEach(() => {
   delete (globalThis as any).window;
@@ -385,5 +386,15 @@ describe("Complete Korean (한국어) i18n anti-leakage & P2P toggle tests", () 
     const onList = rankStreams(items, "best_picture", "http://127.0.0.1:11470", { disableP2P: false, webosCodecSafe: true });
     expect(onList.length).toBe(3);
     expect(onList.some((s) => s.isP2P)).toBe(true);
+  });
+
+  it("handles LG IR remote key codes (461 Back, 37-40 D-pad, 27 Escape)", () => {
+    expect(isBackKey({ keyCode: WEBOS_KEY.BACK, key: "GoBack" } as KeyboardEvent)).toBe(true);
+    expect(isBackKey({ keyCode: 27, key: "Escape" } as KeyboardEvent)).toBe(true);
+    expect(isBackKey({ keyCode: 13, key: "Enter" } as KeyboardEvent)).toBe(false);
+    expect(getDirectionFromEvent({ keyCode: 37, key: "" } as KeyboardEvent)).toBe("left");
+    expect(getDirectionFromEvent({ keyCode: 38, key: "" } as KeyboardEvent)).toBe("up");
+    expect(getDirectionFromEvent({ keyCode: 39, key: "" } as KeyboardEvent)).toBe("right");
+    expect(getDirectionFromEvent({ keyCode: 40, key: "" } as KeyboardEvent)).toBe("down");
   });
 });

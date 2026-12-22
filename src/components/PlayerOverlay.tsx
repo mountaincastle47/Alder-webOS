@@ -23,7 +23,7 @@ import {
   rankSubtitleCandidates,
 } from "../services/stremio";
 import { findActiveCues, type SubtitleCue } from "../services/subtitleSync";
-import { isBackKey, WEBOS_KEY } from "../services/tvNav";
+import { focusInitialInScope, getDirectionFromEvent, isBackKey, WEBOS_KEY } from "../services/tvNav";
 import type { AddonSubtitle, RankedStream, TimelineMarker } from "../services/types";
 
 export interface EmbeddedTrackInfo {
@@ -182,6 +182,13 @@ export const PlayerOverlay: React.FC<Props> = ({
     } else {
       wakeHud();
     }
+    if (drawer !== "none") {
+      const tId = window.setTimeout(() => focusInitialInScope(), 30);
+      return () => {
+        window.clearTimeout(tId);
+        if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+      };
+    }
     return () => {
       if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     };
@@ -189,7 +196,6 @@ export const PlayerOverlay: React.FC<Props> = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      wakeHud();
       const target = e.target as HTMLElement | null;
       const inInput = target && target.tagName.toLowerCase() === "input";
       if (inInput) {
@@ -203,6 +209,8 @@ export const PlayerOverlay: React.FC<Props> = ({
       if (isBackKey(e)) {
         if (drawer !== "none") {
           setDrawer("none");
+        } else if (hudVisible) {
+          setHudVisible(false);
         } else {
           onBack();
         }
@@ -212,22 +220,28 @@ export const PlayerOverlay: React.FC<Props> = ({
 
       if (drawer !== "none") return;
 
+      const dir = getDirectionFromEvent(e);
       if (e.key === " " || e.key === "MediaPlayPause") {
+        wakeHud();
         onTogglePause();
         e.preventDefault();
       } else if (e.keyCode === WEBOS_KEY.PLAY) {
+        wakeHud();
         if (paused) onTogglePause();
         e.preventDefault();
       } else if (e.keyCode === WEBOS_KEY.PAUSE) {
+        wakeHud();
         if (!paused) onTogglePause();
         e.preventDefault();
       } else if (e.keyCode === WEBOS_KEY.STOP) {
         onBack();
         e.preventDefault();
-      } else if (e.key === "ArrowLeft" || e.keyCode === WEBOS_KEY.REWIND) {
+      } else if (e.keyCode === WEBOS_KEY.REWIND) {
+        wakeHud();
         onSeek(Math.max(0, timePos - 10));
         e.preventDefault();
-      } else if (e.key === "ArrowRight" || e.keyCode === WEBOS_KEY.FAST_FORWARD) {
+      } else if (e.keyCode === WEBOS_KEY.FAST_FORWARD) {
+        wakeHud();
         onSeek(Math.min(duration || timePos + 10, timePos + 10));
         e.preventDefault();
       } else if (e.key === "Tab") {
@@ -235,11 +249,31 @@ export const PlayerOverlay: React.FC<Props> = ({
           onSkipActiveMarker();
           e.preventDefault();
         }
+      } else if (!hudVisible && (dir === "left" || dir === "right")) {
+        // Hidden HUD: Left/Right seeks immediately
+        wakeHud();
+        onSeek(dir === "left" ? Math.max(0, timePos - 10) : Math.min(duration || timePos + 10, timePos + 10));
+        e.preventDefault();
+      } else if (!hudVisible && (dir === "up" || dir === "down")) {
+        // Hidden HUD: Up/Down wakes HUD and focuses Play/Pause button
+        wakeHud();
+        window.setTimeout(() => {
+          const playBtn = document.querySelector(".primary-play-btn") as HTMLElement | null;
+          if (playBtn) playBtn.focus();
+        }, 30);
+        e.preventDefault();
+      } else if (!hudVisible && (e.key === "Enter" || e.keyCode === WEBOS_KEY.ENTER)) {
+        wakeHud();
+        onTogglePause();
+        e.preventDefault();
+      } else if (hudVisible && dir) {
+        // Visible HUD: let global spatial D-pad navigate between HUD buttons cleanly
+        wakeHud();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [drawer, paused, timePos, duration, notifySkipText, onBack, onTogglePause, onSeek, onSkipActiveMarker]);
+  }, [drawer, hudVisible, paused, timePos, duration, notifySkipText, onBack, onTogglePause, onSeek, onSkipActiveMarker]);
 
   const activeCueLines = useMemo(() => {
     if (activeSubCues.length === 0) return [];
@@ -458,6 +492,8 @@ export const PlayerOverlay: React.FC<Props> = ({
           <input
             type="range"
             className="seek-input"
+            tabIndex={-1}
+            data-tv-ignore="true"
             min={0}
             max={Math.max(1, duration)}
             step={1}

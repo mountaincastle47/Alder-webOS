@@ -226,7 +226,7 @@ export const DetailsPage: React.FC<Props> = ({
           {displayDesc && <p className="hero-desc" style={{ WebkitLineClamp: 4 }}>{displayDesc}</p>}
 
           <div className="btn-row">
-            <button className="btn-primary" onClick={() => playTargetEpisode()}>
+            <button className="btn-primary" data-autofocus="true" onClick={() => playTargetEpisode()}>
               <Play size={16} fill="currentColor" />
               {progress
                 ? resumeSeason !== undefined && resumeEpisode !== undefined

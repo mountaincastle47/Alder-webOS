@@ -22,6 +22,26 @@ interface Props {
   onProfileDeleted: () => void;
 }
 
+/**
+ * Defined at module scope so toggling never unmounts the button or drops TV D-pad focus!
+ */
+const TvSwitch: React.FC<{ checked: boolean; lang: "ko" | "en"; onToggle: () => void }> = ({
+  checked,
+  lang,
+  onToggle,
+}) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    className={`tv-switch ${checked ? "on" : "off"}`}
+    onClick={onToggle}
+  >
+    <span className="sw-dot" />
+    {checked ? (lang === "ko" ? "켜짐" : "ON") : lang === "ko" ? "꺼짐" : "OFF"}
+  </button>
+);
+
 export const SettingsPage: React.FC<Props> = ({
   profile,
   onUpdateSettings,
@@ -107,10 +127,10 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.codec_safe_desc")}
               </div>
             </div>
-            <input
-              type="checkbox"
+            <TvSwitch
+              lang={lang}
               checked={s.webosCodecSafe !== false}
-              onChange={(e) => onUpdateSettings({ webosCodecSafe: e.target.checked })}
+              onToggle={() => onUpdateSettings({ webosCodecSafe: s.webosCodecSafe === false })}
             />
           </div>
 
@@ -158,10 +178,10 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.autoplay_desc")}
               </div>
             </div>
-            <input
-              type="checkbox"
-              checked={s.autoPlayBest}
-              onChange={(e) => onUpdateSettings({ autoPlayBest: e.target.checked })}
+            <TvSwitch
+              lang={lang}
+              checked={Boolean(s.autoPlayBest)}
+              onToggle={() => onUpdateSettings({ autoPlayBest: !s.autoPlayBest })}
             />
           </div>
 
@@ -172,10 +192,10 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.autoswitch_desc")}
               </div>
             </div>
-            <input
-              type="checkbox"
+            <TvSwitch
+              lang={lang}
               checked={s.autoSwitchOnBuffer !== false}
-              onChange={(e) => onUpdateSettings({ autoSwitchOnBuffer: e.target.checked })}
+              onToggle={() => onUpdateSettings({ autoSwitchOnBuffer: s.autoSwitchOnBuffer === false })}
             />
           </div>
 
@@ -232,10 +252,10 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.autosync_desc")}
               </div>
             </div>
-            <input
-              type="checkbox"
+            <TvSwitch
+              lang={lang}
               checked={s.autoSyncSubs !== false}
-              onChange={(e) => onUpdateSettings({ autoSyncSubs: e.target.checked })}
+              onToggle={() => onUpdateSettings({ autoSyncSubs: s.autoSyncSubs === false })}
             />
           </div>
 
@@ -334,10 +354,10 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.skip_intro_binge_desc")}
               </div>
             </div>
-            <input
-              type="checkbox"
+            <TvSwitch
+              lang={lang}
               checked={s.autoSkipBinge !== false}
-              onChange={(e) => onUpdateSettings({ autoSkipBinge: e.target.checked })}
+              onToggle={() => onUpdateSettings({ autoSkipBinge: s.autoSkipBinge === false })}
             />
           </div>
 
@@ -348,10 +368,10 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.skip_intro_always_desc")}
               </div>
             </div>
-            <input
-              type="checkbox"
+            <TvSwitch
+              lang={lang}
               checked={Boolean(s.autoSkipIntro)}
-              onChange={(e) => onUpdateSettings({ autoSkipIntro: e.target.checked })}
+              onToggle={() => onUpdateSettings({ autoSkipIntro: !s.autoSkipIntro })}
             />
           </div>
 
@@ -379,10 +399,10 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.skip_outro_binge_desc")}
               </div>
             </div>
-            <input
-              type="checkbox"
+            <TvSwitch
+              lang={lang}
               checked={s.autoSkipOutroBinge !== false}
-              onChange={(e) => onUpdateSettings({ autoSkipOutroBinge: e.target.checked })}
+              onToggle={() => onUpdateSettings({ autoSkipOutroBinge: s.autoSkipOutroBinge === false })}
             />
           </div>
 
@@ -393,10 +413,10 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.skip_outro_always_desc")}
               </div>
             </div>
-            <input
-              type="checkbox"
+            <TvSwitch
+              lang={lang}
               checked={Boolean(s.autoSkipOutro)}
-              onChange={(e) => onUpdateSettings({ autoSkipOutro: e.target.checked })}
+              onToggle={() => onUpdateSettings({ autoSkipOutro: !s.autoSkipOutro })}
             />
           </div>
 
@@ -453,10 +473,10 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.oled_desc")}
               </div>
             </div>
-            <input
-              type="checkbox"
+            <TvSwitch
+              lang={lang}
               checked={Boolean(s.oledMode)}
-              onChange={(e) => onUpdateSettings({ oledMode: e.target.checked })}
+              onToggle={() => onUpdateSettings({ oledMode: !s.oledMode })}
             />
           </div>
 
