@@ -154,6 +154,7 @@ export const App: React.FC = () => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const sessionRef = useRef<PlaybackSession | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
+  const timeUpdateUiRef = useRef(0);
   const progressSavedAtRef = useRef(0);
   const eofHandledRef = useRef(false);
   const outroAutoSkippedRef = useRef(false);
@@ -343,7 +344,7 @@ export const App: React.FC = () => {
               const items = await fetchCatalog(addon, c.type, c.id);
               return {
                 title: c.name || `${addon.manifest.name} · ${c.type}`,
-                items: items.slice(0, 24),
+                items: items.slice(0, 14),
               };
             } catch {
               return { title: c.name || addon.manifest.name, items: [] };
@@ -859,10 +860,15 @@ export const App: React.FC = () => {
     const onTimeUpdate = () => {
       const cur = vid.currentTime || 0;
       const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
-      setTimePos(cur);
-      setDuration(dur);
-      if (vid.buffered && vid.buffered.length > 0) {
-        setBufferedEnd(vid.buffered.end(vid.buffered.length - 1));
+      const nowTick = Date.now();
+      // Throttle React state re-renders to ~2.5Hz for smooth TV SoC playback
+      if (nowTick - timeUpdateUiRef.current >= 400 || Math.abs(cur - timePos) >= 1.5) {
+        timeUpdateUiRef.current = nowTick;
+        setTimePos(cur);
+        setDuration(dur);
+        if (vid.buffered && vid.buffered.length > 0) {
+          setBufferedEnd(vid.buffered.end(vid.buffered.length - 1));
+        }
       }
 
       // Check intro / outro markers
@@ -1100,21 +1106,24 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
-      <NavRail
-        activeTab={tab}
-        profile={activeProfile}
-        autoHide={activeProfile.settings.autoHideNav}
-        onSelectTab={(next) => {
-          setSelectedItem(null);
-          setTab(next);
-        }}
-        onSwitchProfile={() => {
-          setActiveProfile(null);
-          setActiveProfileId(null);
-        }}
-      />
+      {/* Unmount NavRail & 100+ posters while fullscreen video plays for max CineBeam Q FPS */}
+      {!session && (
+        <>
+          <NavRail
+            activeTab={tab}
+            profile={activeProfile}
+            autoHide={activeProfile.settings.autoHideNav}
+            onSelectTab={(next) => {
+              setSelectedItem(null);
+              setTab(next);
+            }}
+            onSwitchProfile={() => {
+              setActiveProfile(null);
+              setActiveProfileId(null);
+            }}
+          />
 
-      <main className="main-content">
+          <main className="main-content">
         {selectedItem ? (
           <DetailsPage
             preview={selectedItem}
@@ -1214,7 +1223,9 @@ export const App: React.FC = () => {
             }}
           />
         )}
-      </main>
+          </main>
+        </>
+      )}
 
       {sourcesModal && (
         <SourcesModal

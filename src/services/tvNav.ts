@@ -56,11 +56,7 @@ export function isElementVisible(el: HTMLElement | null): el is HTMLElement {
   if (el.getAttribute("data-tv-ignore") === "true") return false;
   if (el.getAttribute("tabindex") === "-1") return false;
   if ((el as HTMLButtonElement).disabled) return false;
-  if (el.offsetParent === null && window.getComputedStyle(el).position !== "fixed") {
-    return false;
-  }
-  const style = window.getComputedStyle(el);
-  if (style.visibility === "hidden" || style.display === "none" || parseFloat(style.opacity || "1") === 0) {
+  if (el.offsetParent === null && el.style.position !== "fixed") {
     return false;
   }
   const rect = el.getBoundingClientRect();
@@ -99,10 +95,6 @@ function focusElement(el: HTMLElement, inlineMode: ScrollLogicalPosition = "near
   }
 }
 
-/**
- * Moves focus to the best initial element inside the topmost active scope
- * (prefers `[data-autofocus="true"]`).
- */
 export function focusInitialInScope(explicitRoot?: ParentNode): boolean {
   const root = explicitRoot || getActiveScopeRoot();
   const candidates = getFocusableElements(root);
@@ -113,7 +105,6 @@ export function focusInitialInScope(explicitRoot?: ParentNode): boolean {
     focusElement(auto);
     return true;
   }
-  // Prefer main content over nav rail when at page root
   if (root === document) {
     const main = document.querySelector(".main-content");
     if (main) {
@@ -145,8 +136,6 @@ function scoreCandidate(cur: DOMRect, cand: DOMRect, dir: TvDirection): number {
   const primary = dir === "left" || dir === "right" ? Math.abs(dx) : Math.abs(dy);
   const secondary = dir === "left" || dir === "right" ? Math.abs(dy) : Math.abs(dx);
 
-  // For vertical moves (Up/Down), prioritize the NEXT row strongly over X alignment
-  // so left-aligned tabs -> right-aligned setting controls NEVER skip a row!
   if (dir === "up" || dir === "down") {
     return primary * 3.0 + secondary * 0.25;
   }
@@ -155,31 +144,19 @@ function scoreCandidate(cur: DOMRect, cand: DOMRect, dir: TvDirection): number {
 
 export function moveTvFocus(dir: TvDirection): boolean {
   const scope = getActiveScopeRoot();
-  const candidates = getFocusableElements(scope);
-  if (candidates.length === 0) return false;
-
   const active = document.activeElement as HTMLElement | null;
-  if (!active || !candidates.includes(active)) {
-    return focusInitialInScope(scope);
-  }
 
-  recordFocusMemory(active);
-
-  // Zone-aware navigation ONLY when at the main page scope (not inside modal/drawer/dropdown)
-  if (scope === document) {
+  // ---- O(1) FAST PATHS (avoids querying 100+ DOM nodes on every keypress on TV SoC!) ----
+  if (scope === document && active) {
     const navRail = document.querySelector(".nav-rail") as HTMLElement | null;
-    const inNav = Boolean(navRail && navRail.contains(active));
-
-    // 1. Inside NavRail: Up/Down stays inside rail, Right restores main content
-    if (inNav && navRail) {
-      const navItems = getFocusableElements(navRail);
-      const navIdx = navItems.indexOf(active);
-      if (dir === "up" && navIdx > 0) {
-        focusElement(navItems[navIdx - 1]);
-        return true;
-      }
-      if (dir === "down" && navIdx >= 0 && navIdx < navItems.length - 1) {
-        focusElement(navItems[navIdx + 1]);
+    if (navRail && navRail.contains(active)) {
+      if (dir === "up" || dir === "down") {
+        const navItems = Array.prototype.slice.call(navRail.querySelectorAll("button:not([disabled])")) as HTMLElement[];
+        const idx = navItems.indexOf(active);
+        const nextIdx = dir === "down" ? idx + 1 : idx - 1;
+        if (nextIdx >= 0 && nextIdx < navItems.length) {
+          focusElement(navItems[nextIdx]);
+        }
         return true;
       }
       if (dir === "right") {
@@ -189,41 +166,36 @@ export function moveTvFocus(dir: TvDirection): boolean {
         }
         const main = document.querySelector(".main-content");
         if (main) {
-          const mainItems = getFocusableElements(main);
-          if (mainItems.length > 0) {
-            focusElement(mainItems[0]);
+          const firstMain = getFocusableElements(main)[0];
+          if (firstMain) {
+            focusElement(firstMain);
             return true;
           }
         }
       }
-      if (dir === "left" || dir === "up" || dir === "down") {
-        return true; // clamp cleanly inside nav rail
-      }
+      return true;
     }
 
-    // 2. Inside a horizontal poster rail (.rail-scroll)
     const rail = active.closest(".rail-scroll") as HTMLElement | null;
-    if (rail) {
-      const railItems = getFocusableElements(rail);
-      const idx = railItems.indexOf(active);
+    if (rail && (dir === "left" || dir === "right")) {
+      const railCards = Array.prototype.slice.call(rail.querySelectorAll(".poster-card")) as HTMLElement[];
+      const idx = railCards.indexOf(active);
       if (dir === "right") {
-        if (idx >= 0 && idx < railItems.length - 1) {
-          focusElement(railItems[idx + 1], "center");
-          return true;
+        if (idx >= 0 && idx < railCards.length - 1) {
+          focusElement(railCards[idx + 1], "center");
         }
-        return true; // stop cleanly at right edge of rail
+        return true;
       }
       if (dir === "left") {
         if (idx > 0) {
-          focusElement(railItems[idx - 1], "center");
+          focusElement(railCards[idx - 1], "center");
           return true;
         }
-        // Pressing Left on first card jumps smoothly into NavRail!
         if (navRail) {
           const activeNav =
             (navRail.querySelector(".nav-btn.active") as HTMLElement | null) ||
             (lastNavFocus && isElementVisible(lastNavFocus) ? lastNavFocus : null) ||
-            getFocusableElements(navRail)[0];
+            (navRail.querySelector("button:not([disabled])") as HTMLElement | null);
           if (activeNav) {
             focusElement(activeNav);
             return true;
@@ -231,44 +203,39 @@ export function moveTvFocus(dir: TvDirection): boolean {
         }
         return true;
       }
-      // Pressing Up/Down NEVER picks another card in the same horizontal rail!
-      const curRect = active.getBoundingClientRect();
-      let bestEl: HTMLElement | null = null;
-      let bestScore = Infinity;
-      for (let i = 0; i < candidates.length; i++) {
-        const el = candidates[i];
-        if (el === active || rail.contains(el) || (navRail && navRail.contains(el))) continue;
-        const score = scoreCandidate(curRect, el.getBoundingClientRect(), dir);
-        if (score < bestScore) {
-          bestScore = score;
-          bestEl = el;
-        }
-      }
-      if (bestEl) {
-        focusElement(bestEl);
-        return true;
-      }
-      return true;
     }
   }
 
-  // 3. Geometric nearest-neighbor inside current scope.
-  // When in .main-content at page scope, NEVER let Up/Down escape into .nav-rail!
+  // ---- GENERAL GEOMETRIC SEARCH (with viewport culling for speed) ----
+  const candidates = getFocusableElements(scope);
+  if (candidates.length === 0) return false;
+
+  if (!active || !candidates.includes(active)) {
+    return focusInitialInScope(scope);
+  }
+
+  recordFocusMemory(active);
+
   const navRail = scope === document ? (document.querySelector(".nav-rail") as HTMLElement | null) : null;
   const inMain = Boolean(scope === document && navRail && !navRail.contains(active));
+  const curRail = scope === document ? (active.closest(".rail-scroll") as HTMLElement | null) : null;
   const pool =
     inMain && (dir === "up" || dir === "down") && navRail
-      ? candidates.filter((el) => !navRail.contains(el))
+      ? candidates.filter((el) => !navRail.contains(el) && (!curRail || !curRail.contains(el)))
       : candidates;
 
   const curRect = active.getBoundingClientRect();
+  const minY = curRect.top - 900;
+  const maxY = curRect.bottom + 900;
   let bestEl: HTMLElement | null = null;
   let bestScore = Infinity;
 
   for (let i = 0; i < pool.length; i++) {
     const el = pool[i];
     if (el === active) continue;
-    const score = scoreCandidate(curRect, el.getBoundingClientRect(), dir);
+    const rect = el.getBoundingClientRect();
+    if (scope === document && (rect.bottom < minY || rect.top > maxY)) continue;
+    const score = scoreCandidate(curRect, rect, dir);
     if (score < bestScore) {
       bestScore = score;
       bestEl = el;
@@ -280,12 +247,11 @@ export function moveTvFocus(dir: TvDirection): boolean {
     return true;
   }
 
-  // If moving Left from leftmost item in main content with nothing to its left, jump into NavRail
   if (scope === document && dir === "left" && navRail && !navRail.contains(active)) {
     const activeNav =
       (navRail.querySelector(".nav-btn.active") as HTMLElement | null) ||
       (lastNavFocus && isElementVisible(lastNavFocus) ? lastNavFocus : null) ||
-      getFocusableElements(navRail)[0];
+      (navRail.querySelector("button:not([disabled])") as HTMLElement | null);
     if (activeNav) {
       focusElement(activeNav);
       return true;
@@ -323,7 +289,6 @@ export function installGlobalTvNav(onBack?: () => boolean): () => void {
 
     if (e.defaultPrevented) return;
 
-    // Enter activates non-native focusable elements (poster cards, episode cards, source rows)
     if (e.key === "Enter" || e.keyCode === WEBOS_KEY.ENTER) {
       if (
         target &&
@@ -344,7 +309,6 @@ export function installGlobalTvNav(onBack?: () => boolean): () => void {
     const dir = getDirectionFromEvent(e);
     if (!dir) return;
 
-    // Inside a text input: Up/Down ALWAYS escapes the input so TV users never get trapped!
     if (isTextInput && !isRangeOrCheck) {
       if (dir === "left" || dir === "right") {
         const inp = target as HTMLInputElement;

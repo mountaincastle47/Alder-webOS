@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
-import { Play, Star } from "lucide-react";
+import { Play } from "lucide-react";
 import { useI18n } from "../services/i18n";
 import type { MetaPreview } from "../services/types";
 
@@ -11,9 +10,12 @@ interface Props {
   onPlay: (item: MetaPreview) => void;
 }
 
+/**
+ * Lean TV-optimized PosterCard: zero hover portals, zero global scroll/wheel
+ * listeners, CSS containment via `.poster-card`, clean broken-image fallback.
+ */
 export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOpen, onPlay }) => {
-  const { t, tGenre } = useI18n();
-  const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null);
+  const { t } = useI18n();
   const [imgFailed, setImgFailed] = useState(false);
   const progressPct =
     item._progress && item._progress.duration > 0
@@ -23,17 +25,6 @@ export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOp
   useEffect(() => {
     setImgFailed(false);
   }, [item.poster]);
-
-  useEffect(() => {
-    if (!hoverPos) return;
-    const hide = () => setHoverPos(null);
-    window.addEventListener("scroll", hide, true);
-    window.addEventListener("wheel", hide, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", hide, true);
-      window.removeEventListener("wheel", hide);
-    };
-  }, [hoverPos]);
 
   const typeLabel = item.type === "series" ? t("common.series") : t("common.films");
 
@@ -50,13 +41,6 @@ export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOp
           onOpen(item);
         }
       }}
-      onMouseEnter={(e) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const x = rect.right + 324 > window.innerWidth ? Math.max(16, rect.left - 322) : rect.right + 12;
-        const y = Math.min(window.innerHeight - 230, Math.max(16, rect.top));
-        setHoverPos({ x, y });
-      }}
-      onMouseLeave={() => setHoverPos(null)}
     >
       <div className="poster-img-wrap">
         {item.poster && !imgFailed ? (
@@ -97,43 +81,6 @@ export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOp
           : item.releaseInfo || item.year || typeLabel}
         {!hideRatings && item.imdbRating ? ` · ★ ${item.imdbRating}` : ""}
       </div>
-
-      {hoverPos &&
-        (item.description || (!hideRatings && item.imdbRating)) &&
-        createPortal(
-          <div className="kai-hover-popup" style={{ left: hoverPos.x, top: hoverPos.y }}>
-            <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>{item.name}</div>
-            <div style={{ display: "flex", alignItems: "center", fontSize: 12, color: "var(--text-muted)", marginBottom: 8 }}>
-              {item.releaseInfo && <span style={{ marginRight: 8 }}>{item.releaseInfo}</span>}
-              {!hideRatings && item.imdbRating && (
-                <span className="rating-pill" style={{ marginRight: 8 }}>
-                  <Star size={11} fill="#fbbf24" color="#fbbf24" /> {item.imdbRating}
-                </span>
-              )}
-              {item.genres?.slice(0, 2).map((g) => (
-                <span key={g} className="badge-chip" style={{ marginRight: 6 }}>
-                  {tGenre(g)}
-                </span>
-              ))}
-            </div>
-            {item.description && (
-              <div
-                style={{
-                  fontSize: 12.5,
-                  lineHeight: 1.45,
-                  color: "rgba(243,244,247,0.78)",
-                  display: "-webkit-box",
-                  WebkitLineClamp: 4,
-                  WebkitBoxOrient: "vertical",
-                  overflow: "hidden",
-                }}
-              >
-                {item.description.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")}
-              </div>
-            )}
-          </div>,
-          document.body
-        )}
     </div>
   );
 });

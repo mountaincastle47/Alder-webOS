@@ -212,18 +212,17 @@ html.playing-video #root {
   height: 100%;
   object-fit: cover;
   object-position: center 22%;
-  -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0.28) 38%, rgba(0,0,0,0.85) 75%, #000 100%),
-    linear-gradient(180deg, #000 48%, rgba(0,0,0,0.45) 78%, transparent 100%);
-  -webkit-mask-composite: source-in;
-  mask-composite: intersect;
-  transition: opacity 0.5s ease;
+  opacity: 0.72;
 }
 
 .hero-glow {
   position: absolute;
-  top: -40px; right: -40px; bottom: -40px; left: -40px;
+  top: 0; right: 0; bottom: 0; left: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse at 70% 30%, var(--glow), transparent 65%);
+  background:
+    linear-gradient(90deg, var(--bg) 0%, rgba(11, 12, 15, 0.85) 32%, rgba(11, 12, 15, 0.25) 68%, rgba(11, 12, 15, 0.15) 100%),
+    linear-gradient(180deg, rgba(11, 12, 15, 0.1) 0%, rgba(11, 12, 15, 0.55) 70%, var(--bg) 100%),
+    radial-gradient(ellipse at 70% 30%, var(--glow), transparent 65%);
   z-index: 1;
 }
 
@@ -247,11 +246,11 @@ html.playing-video #root {
 
 .hero-title {
   font-family: var(--font-serif);
-  font-size: clamp(40px, 4.8vw, 68px);
+  font-size: 56px;
   line-height: 0.98;
   margin: 0 0 14px;
   font-weight: 400;
-  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.7);
+  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.65);
 }
 
 .hero-logo {
@@ -1162,7 +1161,16 @@ select:focus,
   color: #0b0c0f;
 }
 
-/* ---- TV-Grade Focus Rings & Pill Toggle Switches (v1.2.2) ---- */
+/* ---- TV-Grade Focus Rings & Pill Toggle Switches (v1.2.3 GPU-Cheap) ---- */
+.poster-card,
+.episode-card {
+  contain: layout style paint;
+}
+
+.rail-scroll {
+  contain: layout style;
+}
+
 button:focus,
 a:focus,
 input:focus,
@@ -1170,21 +1178,21 @@ select:focus,
 [data-focusable="true"]:focus {
   outline: 3px solid #ffffff !important;
   outline-offset: 2px;
-  box-shadow: 0 0 0 6px rgba(107, 138, 255, 0.5) !important;
+  box-shadow: none !important;
 }
 
 .poster-card:focus,
 .profile-tile:focus,
 .episode-card:focus {
-  transform: scale(1.045);
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  transform: scale(1.04);
+  transition: transform 0.1s ease-out;
   z-index: 10;
   position: relative;
   border-radius: 14px;
 }
 
 .poster-card:focus .poster-img-wrap {
-  border-color: #ffffff;
+  border-color: #6b8aff;
 }
 
 .btn-primary:focus,
@@ -1194,8 +1202,8 @@ select:focus,
 .drawer-item:focus,
 .p2p-toggle-btn:focus,
 .tv-switch:focus {
-  transform: scale(1.04);
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  transform: scale(1.03);
+  transition: transform 0.08s ease-out;
 }
 
 .source-row:focus {
