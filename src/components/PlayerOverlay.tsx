@@ -57,6 +57,8 @@ interface Props {
   subScale: number;
   subColor: string;
   subAutoSyncStatus: string;
+  playbackSpeed: number;
+  lowerQualityOfferLabel?: string | null;
   embeddedAudioTracks: EmbeddedTrackInfo[];
   embeddedTextTracks: EmbeddedTrackInfo[];
   markers: TimelineMarker[];
@@ -70,14 +72,18 @@ interface Props {
   onToggleMute: () => void;
   onSelectStream: (idx: number) => void;
   onSwitchNextStream: () => void;
+  onAcceptLowerQuality?: () => void;
   onSelectAudioTrack: (idx: number) => void;
   onSelectEmbeddedSub: (idx: number | null) => void;
   onSelectAddonSubtitle: (sub: AddonSubtitle) => void;
   onSelectSubOff: () => void;
   onSubDelayChange: (deltaSec: number) => void;
+  onSubDelayReset: () => void;
   onAutoSyncNow: () => void;
   onSubPosChange: (pos: number) => void;
   onSubScaleChange: (scale: number) => void;
+  onSubColorChange: (color: string) => void;
+  onSpeedChange: (speed: number) => void;
   onSkipActiveMarker: () => void;
   onPlayNextEpisode?: () => void;
 }
@@ -126,6 +132,8 @@ export const PlayerOverlay: React.FC<Props> = ({
   subScale,
   subColor,
   subAutoSyncStatus,
+  playbackSpeed,
+  lowerQualityOfferLabel,
   embeddedAudioTracks,
   embeddedTextTracks,
   markers,
@@ -139,19 +147,24 @@ export const PlayerOverlay: React.FC<Props> = ({
   onToggleMute,
   onSelectStream,
   onSwitchNextStream,
+  onAcceptLowerQuality,
   onSelectAudioTrack,
   onSelectEmbeddedSub,
   onSelectAddonSubtitle,
   onSelectSubOff,
   onSubDelayChange,
+  onSubDelayReset,
   onAutoSyncNow,
   onSubPosChange,
   onSubScaleChange,
+  onSubColorChange,
+  onSpeedChange,
   onSkipActiveMarker,
   onPlayNextEpisode,
 }) => {
   const [hudVisible, setHudVisible] = useState(true);
   const [drawer, setDrawer] = useState<"none" | "subs" | "sources">("none");
+  const [expandedLangCode, setExpandedLangCode] = useState<string | null>(null);
   const [subFilter, setSubFilter] = useState("");
   const [nowClock, setNowClock] = useState(() => new Date());
   const hideTimerRef = useRef<number | undefined>(undefined);
@@ -355,6 +368,20 @@ export const PlayerOverlay: React.FC<Props> = ({
         <div className="player-top-toast">{failoverBanner}</div>
       )}
 
+      {/* Lower-Quality Buffering Offer */}
+      {lowerQualityOfferLabel && onAcceptLowerQuality && (
+        <div className="player-top-toast" style={{ top: failoverBanner ? 140 : 90, display: "flex", alignItems: "center" }}>
+          <span style={{ marginRight: 12 }}>Buffering repeatedly</span>
+          <button
+            className="btn-primary"
+            style={{ padding: "5px 12px", fontSize: 13 }}
+            onClick={onAcceptLowerQuality}
+          >
+            Switch to {lowerQualityOfferLabel}
+          </button>
+        </div>
+      )}
+
       {/* Skip Intro / Outro Pill */}
       {notifySkipText && (
         <button className="skip-pill" onClick={onSkipActiveMarker}>
@@ -551,23 +578,58 @@ export const PlayerOverlay: React.FC<Props> = ({
             {visibleGroups.map((g) => {
               const isSelected = Boolean(activeSubLang && langMatches(activeSubLang, g.code));
               const prioIdx = preferredCodes.findIndex((p) => p === g.code);
+              const isExpanded = expandedLangCode === g.code;
+              const rankedFiles = isExpanded
+                ? rankSubtitleCandidates(g.candidates, { releaseText: curStream?.release || "" })
+                : [];
               return (
-                <button
-                  key={g.code}
-                  className={`drawer-item ${isSelected ? "active" : ""}`}
-                  onClick={() => {
-                    const ranked = rankSubtitleCandidates(g.candidates, {
-                      releaseText: curStream?.release || "",
-                    });
-                    if (ranked[0]) onSelectAddonSubtitle(ranked[0]);
-                  }}
-                >
-                  <span>
-                    {prioIdx >= 0 ? `#${prioIdx + 1} ` : ""}
-                    {findWorldLang(g.code)?.name || g.name}
-                  </span>
-                  <span style={{ fontSize: 12, opacity: 0.7 }}>{g.count} files</span>
-                </button>
+                <div key={g.code} style={{ marginBottom: 6 }}>
+                  <div style={{ display: "flex", alignItems: "center" }}>
+                    <button
+                      className={`drawer-item ${isSelected ? "active" : ""}`}
+                      style={{ flex: 1, marginBottom: 0, marginRight: 6 }}
+                      onClick={() => {
+                        const ranked = rankSubtitleCandidates(g.candidates, {
+                          releaseText: curStream?.release || "",
+                        });
+                        if (ranked[0]) onSelectAddonSubtitle(ranked[0]);
+                      }}
+                    >
+                      <span>
+                        {prioIdx >= 0 ? `#${prioIdx + 1} ` : ""}
+                        {findWorldLang(g.code)?.name || g.name}
+                      </span>
+                      <span style={{ fontSize: 12, opacity: 0.7 }}>{g.count} files</span>
+                    </button>
+                    <button
+                      className="btn-secondary"
+                      style={{ padding: "9px 10px", fontSize: 12 }}
+                      onClick={() => setExpandedLangCode(isExpanded ? null : g.code)}
+                      title="Browse individual subtitle files"
+                    >
+                      {isExpanded ? "Hide" : "Files"}
+                    </button>
+                  </div>
+                  {isExpanded && (
+                    <div style={{ paddingLeft: 10, paddingTop: 6 }}>
+                      {rankedFiles.slice(0, 12).map((cand, fi) => (
+                        <button
+                          key={`${cand.id}-${fi}`}
+                          className="drawer-item"
+                          style={{ fontSize: 12, padding: "8px 10px", display: "block", textAlign: "left" }}
+                          onClick={() => onSelectAddonSubtitle(cand)}
+                        >
+                          <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {cand.label || cand.releaseName || `Subtitle ${fi + 1}`}
+                          </div>
+                          <div style={{ opacity: 0.65, fontSize: 11, marginTop: 2 }}>
+                            {cand.addonName}{cand.matchType === "h" ? " · Hash match" : ""}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -581,12 +643,35 @@ export const PlayerOverlay: React.FC<Props> = ({
                   <RefreshCw size={13} style={{ marginRight: 4, verticalAlign: "middle" }} />
                   Auto-Sync
                 </button>
+                <button className="btn-secondary" style={{ padding: "5px 10px", marginRight: 6 }} onClick={onSubDelayReset}>
+                  0s
+                </button>
                 <button className="btn-secondary" style={{ padding: "5px 10px", marginRight: 6 }} onClick={() => onSubDelayChange(-0.5)}>
                   -0.5s
                 </button>
                 <button className="btn-secondary" style={{ padding: "5px 10px" }} onClick={() => onSubDelayChange(0.5)}>
                   +0.5s
                 </button>
+              </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+              <span style={{ fontSize: 13 }}>Color</span>
+              <div style={{ display: "flex" }}>
+                {[
+                  { label: "White", val: "#FFFFFF" },
+                  { label: "Yellow", val: "#FDE047" },
+                  { label: "Cyan", val: "#67E8F9" },
+                  { label: "Green", val: "#86EFAC" },
+                ].map((c) => (
+                  <button
+                    key={c.label}
+                    className={`tab-btn ${subColor.toUpperCase() === c.val ? "active" : ""}`}
+                    style={{ padding: "4px 8px", fontSize: 12, marginLeft: 5 }}
+                    onClick={() => onSubColorChange(c.val)}
+                  >
+                    {c.label}
+                  </button>
+                ))}
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
@@ -608,7 +693,7 @@ export const PlayerOverlay: React.FC<Props> = ({
                 ))}
               </div>
             </div>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
               <span style={{ fontSize: 13 }}>Size</span>
               <div style={{ display: "flex" }}>
                 {[0.8, 1.0, 1.25, 1.5].map((sc) => (
@@ -619,6 +704,21 @@ export const PlayerOverlay: React.FC<Props> = ({
                     onClick={() => onSubScaleChange(sc)}
                   >
                     {sc}x
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span style={{ fontSize: 13 }}>Speed</span>
+              <div style={{ display: "flex" }}>
+                {[0.75, 1.0, 1.25, 1.5, 2.0].map((sp) => (
+                  <button
+                    key={sp}
+                    className={`tab-btn ${playbackSpeed === sp ? "active" : ""}`}
+                    style={{ padding: "4px 8px", fontSize: 12, marginLeft: 5 }}
+                    onClick={() => onSpeedChange(sp)}
+                  >
+                    {sp}x
                   </button>
                 ))}
               </div>

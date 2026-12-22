@@ -134,6 +134,23 @@ export function installGlobalTvNav(onBack?: () => boolean): () => void {
 
     if (e.defaultPrevented) return;
 
+    if (e.key === "Enter" || e.keyCode === WEBOS_KEY.ENTER) {
+      if (
+        target &&
+        target.getAttribute &&
+        target.getAttribute("data-focusable") === "true" &&
+        tag !== "button" &&
+        tag !== "a" &&
+        tag !== "input" &&
+        tag !== "select" &&
+        tag !== "textarea"
+      ) {
+        target.click();
+        e.preventDefault();
+        return;
+      }
+    }
+
     if (e.key === "ArrowUp") {
       if (moveTvFocus("up")) e.preventDefault();
     } else if (e.key === "ArrowDown") {

@@ -6,8 +6,19 @@ export interface HttpResponse {
 
 const SERVICE_URI = "luna://com.mountaincastle47.alder.service";
 
+interface PalmServiceBridgeInstance {
+  onservicecallback: ((msg: string) => void) | null;
+  call: (uri: string, payload: string) => void;
+  cancel?: () => void;
+}
+
 declare global {
   interface Window {
+    PalmServiceBridge?: new () => PalmServiceBridgeInstance;
+    WebOSServiceBridge?: new () => PalmServiceBridgeInstance;
+    PalmSystem?: {
+      platformBack?: () => void;
+    };
     webOS?: {
       service?: {
         request: (
@@ -25,11 +36,15 @@ declare global {
   }
 }
 
+export function getServiceBridgeCtor(): (new () => PalmServiceBridgeInstance) | null {
+  if (typeof window === "undefined") return null;
+  return window.PalmServiceBridge || window.WebOSServiceBridge || null;
+}
+
 export function isWebOS(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    Boolean(window.webOS && window.webOS.service && typeof window.webOS.service.request === "function")
-  );
+  if (typeof window === "undefined") return false;
+  if (getServiceBridgeCtor()) return true;
+  return Boolean(window.webOS && window.webOS.service && typeof window.webOS.service.request === "function");
 }
 
 export function isWebOSRuntime(): boolean {
@@ -40,7 +55,25 @@ export function isWebOSRuntime(): boolean {
   return false;
 }
 
-function callLunaFetch(
+export function platformBack(): boolean {
+  if (typeof window === "undefined") return false;
+  if (window.webOS && typeof window.webOS.platformBack === "function") {
+    window.webOS.platformBack();
+    return true;
+  }
+  if (window.PalmSystem && typeof window.PalmSystem.platformBack === "function") {
+    window.PalmSystem.platformBack();
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Calls the bundled Luna service using direct PalmServiceBridge / WebOSServiceBridge
+ * first (no webOSTV.js dependency required on LG webOS 6.0 / HU710PB-GL), falling back
+ * to window.webOS.service.request if present.
+ */
+export function callLunaFetch(
   url: string,
   options?: {
     method?: string;
@@ -50,6 +83,65 @@ function callLunaFetch(
     binaryBase64?: boolean;
   }
 ): Promise<{ status: number; body: string; contentType?: string }> {
+  const params = {
+    url,
+    method: options?.method ?? "GET",
+    headers: options?.headers ?? {},
+    body: options?.body,
+    timeoutMs: options?.timeoutMs ?? 12000,
+    binaryBase64: Boolean(options?.binaryBase64),
+  };
+
+  const Bridge = getServiceBridgeCtor();
+  if (Bridge) {
+    return new Promise((resolve, reject) => {
+      const bridge = new Bridge();
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try {
+          if (typeof bridge.cancel === "function") bridge.cancel();
+        } catch {
+          // ignore
+        }
+        reject(new Error("Luna fetch timeout"));
+      }, (options?.timeoutMs ?? 12000) + 2500);
+
+      bridge.onservicecallback = (msg: string) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        let res: any;
+        try {
+          res = JSON.parse(msg);
+        } catch {
+          reject(new Error("Invalid JSON from Luna service"));
+          return;
+        }
+        if (res && res.returnValue) {
+          resolve({
+            status: typeof res.status === "number" ? res.status : 0,
+            body: typeof res.body === "string" ? res.body : "",
+            contentType: typeof res.contentType === "string" ? res.contentType : "",
+          });
+        } else {
+          reject(new Error((res && res.errorText) || "Luna fetch failed"));
+        }
+      };
+
+      try {
+        bridge.call(`${SERVICE_URI}/fetch`, JSON.stringify(params));
+      } catch (err: any) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(new Error((err && err.message) || "PalmServiceBridge call failed"));
+        }
+      }
+    });
+  }
+
   return new Promise((resolve, reject) => {
     const svc = window.webOS?.service;
     if (!svc) {
@@ -58,14 +150,7 @@ function callLunaFetch(
     }
     svc.request(SERVICE_URI, {
       method: "fetch",
-      parameters: {
-        url,
-        method: options?.method ?? "GET",
-        headers: options?.headers ?? {},
-        body: options?.body,
-        timeoutMs: options?.timeoutMs ?? 12000,
-        binaryBase64: Boolean(options?.binaryBase64),
-      },
+      parameters: params,
       onSuccess: (res: any) => {
         if (res && res.returnValue) {
           resolve({

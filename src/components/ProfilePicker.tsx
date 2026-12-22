@@ -51,7 +51,7 @@ export const ProfilePicker: React.FC<Props> = ({
   // First-time setup wizard after creating first profile
   const [wizardProfile, setWizardProfile] = useState<Profile | null>(null);
   const [pref, setPref] = useState<StreamPreference>("best_picture");
-  const [rtxVsr, setRtxVsr] = useState(true);
+  const [codecSafe, setCodecSafe] = useState(true);
   const [oled, setOled] = useState(false);
   const [tmdbKey, setTmdbKey] = useState("");
   const [mdblistKey, setMdblistKey] = useState("");
@@ -223,6 +223,7 @@ export const ProfilePicker: React.FC<Props> = ({
       settings: {
         ...wizardProfile.settings,
         streamPreference: pref,
+        webosCodecSafe: codecSafe,
         oledMode: oled,
         tmdbApiKey: trimmedTmdb,
         mdblistApiKey: trimmedMdblist,
@@ -249,7 +250,7 @@ export const ProfilePicker: React.FC<Props> = ({
             Welcome, {wizardProfile.name}
           </h2>
           <p style={{ color: "var(--text-muted)", fontSize: 14, marginTop: 0 }}>
-            Tune how Alder picks streams, renders video on your GPU, and enriches metadata.
+            Tune how Alder picks CineBeam-compatible streams and enriches metadata.
           </p>
 
           <div className="settings-section">
@@ -273,15 +274,15 @@ export const ProfilePicker: React.FC<Props> = ({
 
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>NVIDIA RTX Video Super Resolution</div>
+                <div style={{ fontWeight: 600 }}>webOS Codec-Safe Stream Ranking</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                  Native D3D11 RTX VSR upscaling on RTX 30/40/50 GPUs (Shift+R)
+                  Prioritizes H.264/HEVC + AAC/AC-3/E-AC-3 + HDR10 on LG CineBeam Q (avoids DTS/TrueHD/DV-only)
                 </div>
               </div>
               <input
                 type="checkbox"
-                checked={rtxVsr}
-                onChange={(e) => setRtxVsr(e.target.checked)}
+                checked={codecSafe}
+                onChange={(e) => setCodecSafe(e.target.checked)}
               />
             </div>
 

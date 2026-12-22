@@ -10,15 +10,18 @@ import { HomePage, type CatalogRail } from "./pages/HomePage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { SearchPage, type SearchState } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { nativeFetchBytes } from "./services/http";
-import { parseLangPrefs } from "./services/languages";
+import { pickBestAudioTrackIndex } from "./services/audioSelector";
+import { nativeFetchBytes, platformBack } from "./services/http";
+import { inferOriginalLanguage, parseLangPrefs } from "./services/languages";
 import { fetchAnimeAiringSeason, fetchAnimeScheduleToday } from "./services/metadata";
 import {
   getActiveProfileId,
+  getTitleAudioLang,
   getTitleSubLang,
   getWatchedVideoIds,
   loadProfiles,
   setActiveProfileId,
+  setTitleAudioLang,
   setTitleSubLang,
   setWatchedVideoIds,
   updateProfile,
@@ -46,14 +49,18 @@ import {
 } from "./services/stremio";
 import {
   FAILOVER_MAX_TRIES,
+  findLowerQualityFallback,
   rankStreams,
 } from "./services/streamsResolver";
 import {
   computeSubtitleOffset,
   decodeSubtitleBytes,
+  getCachedSyncOffset,
   parseSubtitleText,
+  setCachedSyncOffset,
   type SubtitleCue,
 } from "./services/subtitleSync";
+import { checkForUpdate } from "./services/updater";
 import {
   autoOutroWindowMs,
   fetchIntroDbSegments,
@@ -136,6 +143,8 @@ export const App: React.FC = () => {
   const [markers, setMarkers] = useState<TimelineMarker[]>([]);
   const [notifySkipText, setNotifySkipText] = useState("");
   const [failoverBanner, setFailoverBanner] = useState<string | null>(null);
+  const [lowerQualityOfferIdx, setLowerQualityOfferIdx] = useState<number | null>(null);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
   const [nextEpPreview, setNextEpPreview] = useState<{ videoId: string; label: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -170,6 +179,17 @@ export const App: React.FC = () => {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
 
+  // Non-blocking startup update check
+  useEffect(() => {
+    checkForUpdate()
+      .then((res) => {
+        if (res.hasUpdate) {
+          showToast(`Update available: v${res.latestVersion} — check Settings → Profile & webOS`);
+        }
+      })
+      .catch(() => {});
+  }, [showToast]);
+
   // Global TV D-pad & LG Back button handling
   useEffect(() => {
     return installGlobalTvNav(() => {
@@ -186,8 +206,7 @@ export const App: React.FC = () => {
         setTab("home");
         return true;
       }
-      if (window.webOS && typeof window.webOS.platformBack === "function") {
-        window.webOS.platformBack();
+      if (platformBack()) {
         return true;
       }
       return false;
@@ -457,10 +476,21 @@ export const App: React.FC = () => {
       if (!activeProfile || activeProfile.settings.autoSyncSubs === false) return;
       if (targetCues.length < 8) return;
 
-      const curRelease = sessionRef.current?.streams[sessionRef.current.currentIdx]?.release || "";
+      const curSess = sessionRef.current;
+      const cacheKey = curSess && targetSub ? `${curSess.videoId}:${targetSub.url}` : "";
+      if (cacheKey) {
+        const cached = getCachedSyncOffset(cacheKey);
+        if (cached !== null) {
+          setSubDelaySec(cached);
+          setSubAutoSyncStatus(`Synced ${cached >= 0 ? "+" : ""}${cached.toFixed(1)}s (cached)`);
+          return;
+        }
+      }
+
+      const curRelease = curSess?.streams[curSess.currentIdx]?.release || "";
       const refSub = pickBestReferenceSubtitle(allSubs, targetSub?.url || "", {
         releaseText: curRelease,
-        videoId: sessionRef.current?.videoId,
+        videoId: curSess?.videoId,
       });
       if (!refSub || (targetSub && refSub.url === targetSub.url)) {
         setSubAutoSyncStatus("");
@@ -478,6 +508,7 @@ export const App: React.FC = () => {
         const res = computeSubtitleOffset(targetCues, refCues);
         if (res.applied) {
           setSubDelaySec(res.offsetSec);
+          if (cacheKey) setCachedSyncOffset(cacheKey, res.offsetSec);
           setSubAutoSyncStatus(`Synced ${res.offsetSec >= 0 ? "+" : ""}${res.offsetSec.toFixed(1)}s`);
         } else {
           setSubAutoSyncStatus("");
@@ -580,6 +611,8 @@ export const App: React.FC = () => {
       setBuffering(true);
       setPlaybackError(null);
       setFailoverBanner(null);
+      setLowerQualityOfferIdx(null);
+      setPlaybackSpeed(1.0);
       setAddonSubtitles([]);
       setActiveSubCues([]);
       setActiveSubLang(null);
@@ -736,6 +769,32 @@ export const App: React.FC = () => {
         startSeekAppliedRef.current = true;
       }
       refreshEmbeddedTracks();
+      // Auto-select smart audio track on multi-track streams
+      const vAny = vid as any;
+      if (activeProfile && vAny.audioTracks && vAny.audioTracks.length > 1) {
+        const candidates = [];
+        for (let i = 0; i < vAny.audioTracks.length; i++) {
+          candidates.push({
+            id: i,
+            lang: vAny.audioTracks[i].language || "",
+            label: vAny.audioTracks[i].label || "",
+          });
+        }
+        const origLang = inferOriginalLanguage(session.item as any);
+        const bestIdx = pickBestAudioTrackIndex(candidates, {
+          audioLangs: activeProfile.settings.audioLangs,
+          dubPreference: activeProfile.settings.audioDubPreference,
+          originalLang: origLang,
+          rememberedAudioLang: getTitleAudioLang(activeProfile.id, session.item.id),
+        });
+        if (bestIdx !== null) {
+          for (let i = 0; i < vAny.audioTracks.length; i++) {
+            vAny.audioTracks[i].enabled = i === bestIdx;
+          }
+          refreshEmbeddedTracks();
+        }
+      }
+      vid.playbackRate = playbackSpeed;
       vid.play().catch(() => {});
     };
 
@@ -757,11 +816,15 @@ export const App: React.FC = () => {
 
     const onWaiting = () => {
       setBuffering(true);
+      const now = Date.now();
+      bufferTimestampsRef.current = bufferTimestampsRef.current.filter((t) => now - t <= 45000);
+      bufferTimestampsRef.current.push(now);
+      const sess = sessionRef.current;
+      if (sess && bufferTimestampsRef.current.length >= 2) {
+        const fallbackIdx = findLowerQualityFallback(sess.streams, sess.currentIdx);
+        if (fallbackIdx !== null) setLowerQualityOfferIdx(fallbackIdx);
+      }
       if (activeProfile?.settings.autoSwitchOnBuffer !== false) {
-        const now = Date.now();
-        bufferTimestampsRef.current = bufferTimestampsRef.current.filter((t) => now - t <= 45000);
-        bufferTimestampsRef.current.push(now);
-        const sess = sessionRef.current;
         if (
           bufferTimestampsRef.current.length >= 3 &&
           sess &&
@@ -1021,9 +1084,6 @@ export const App: React.FC = () => {
           setActiveProfile(null);
           setActiveProfileId(null);
         }}
-        onOpenLocalFile={() => showToast("Local files are not supported on webOS")}
-        isFullscreen={true}
-        onToggleFullscreen={() => {}}
       />
 
       <main className="main-content">
@@ -1168,6 +1228,12 @@ export const App: React.FC = () => {
           subScale={activeProfile.settings.subScale ?? 1.0}
           subColor={activeProfile.settings.subColor || "#FFFFFF"}
           subAutoSyncStatus={subAutoSyncStatus}
+          playbackSpeed={playbackSpeed}
+          lowerQualityOfferLabel={
+            lowerQualityOfferIdx !== null && session.streams[lowerQualityOfferIdx]
+              ? session.streams[lowerQualityOfferIdx].quality
+              : null
+          }
           embeddedAudioTracks={embeddedAudioTracks}
           embeddedTextTracks={embeddedTextTracks}
           markers={markers}
@@ -1196,11 +1262,22 @@ export const App: React.FC = () => {
           }}
           onSelectStream={(idx) => handleSwitchStream(idx)}
           onSwitchNextStream={handleSwitchNextStream}
+          onAcceptLowerQuality={() => {
+            if (lowerQualityOfferIdx !== null) {
+              const target = lowerQualityOfferIdx;
+              setLowerQualityOfferIdx(null);
+              handleSwitchStream(target, `Switched to ${session.streams[target].quality}`);
+            }
+          }}
           onSelectAudioTrack={(idx) => {
             const vid = videoRef.current as any;
             if (!vid || !vid.audioTracks) return;
             for (let i = 0; i < vid.audioTracks.length; i++) {
               vid.audioTracks[i].enabled = i === idx;
+            }
+            const chosenLang = vid.audioTracks[idx]?.language;
+            if (chosenLang) {
+              setTitleAudioLang(activeProfile.id, session.item.id, chosenLang);
             }
             refreshEmbeddedTracks();
           }}
@@ -1240,6 +1317,7 @@ export const App: React.FC = () => {
             refreshEmbeddedTracks();
           }}
           onSubDelayChange={(delta) => setSubDelaySec((d) => Math.round((d + delta) * 10) / 10)}
+          onSubDelayReset={() => setSubDelaySec(0)}
           onAutoSyncNow={() => {
             if (activeSubCues.length > 0) {
               void runAutoSyncAgainstRef(activeSubCues, null, addonSubtitles);
@@ -1247,6 +1325,11 @@ export const App: React.FC = () => {
           }}
           onSubPosChange={(pos) => handleUpdateSettings({ subPos: pos })}
           onSubScaleChange={(scale) => handleUpdateSettings({ subScale: scale })}
+          onSubColorChange={(color) => handleUpdateSettings({ subColor: color })}
+          onSpeedChange={(sp) => {
+            setPlaybackSpeed(sp);
+            if (videoRef.current) videoRef.current.playbackRate = sp;
+          }}
           onSkipActiveMarker={() => {
             const vid = videoRef.current;
             const mk = activeMarkerRef.current;

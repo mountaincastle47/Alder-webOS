@@ -3,10 +3,7 @@ import {
   Bookmark,
   CalendarDays,
   Compass,
-  FolderOpen,
   Home,
-  Maximize2,
-  Minimize2,
   Puzzle,
   Search,
   Settings,
@@ -27,9 +24,6 @@ interface Props {
   onSelectTab: (tab: NavTab) => void;
   profile: Profile;
   onSwitchProfile: () => void;
-  onOpenLocalFile: () => void;
-  isFullscreen: boolean;
-  onToggleFullscreen: () => void;
   autoHide: boolean;
 }
 
@@ -38,9 +32,6 @@ export const NavRail: React.FC<Props> = ({
   onSelectTab,
   profile,
   onSwitchProfile,
-  onOpenLocalFile,
-  isFullscreen,
-  onToggleFullscreen,
   autoHide,
 }) => {
   const items: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
@@ -55,14 +46,16 @@ export const NavRail: React.FC<Props> = ({
 
   return (
     <aside className={`nav-rail ${autoHide ? "auto-hide" : ""}`}>
-      <div className="nav-logo" title="Alder for Windows">
+      <div className="nav-logo" title="Alder for webOS">
         A
       </div>
       {items.map((it) => (
         <button
           key={it.id}
+          type="button"
           className={`nav-btn ${activeTab === it.id ? "active" : ""}`}
           title={it.label}
+          aria-label={it.label}
           onClick={() => onSelectTab(it.id)}
         >
           {it.icon}
@@ -70,27 +63,15 @@ export const NavRail: React.FC<Props> = ({
       ))}
       <div className="nav-spacer" />
       <button
-        className="nav-btn"
-        title="Open Local Video / Torrent"
-        onClick={onOpenLocalFile}
-      >
-        <FolderOpen size={19} />
-      </button>
-      <button
-        className="nav-btn"
-        title={isFullscreen ? "Exit Fullscreen (F11)" : "Fullscreen (F11)"}
-        onClick={onToggleFullscreen}
-      >
-        {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-      </button>
-      <div
+        type="button"
         className="profile-dot"
-        style={{ background: profile.color }}
+        style={{ background: profile.color, border: "none" }}
         title={`${profile.name} — Switch Profile`}
+        aria-label={`Switch profile (${profile.name})`}
         onClick={onSwitchProfile}
       >
         {profile.name.slice(0, 1).toUpperCase()}
-      </div>
+      </button>
     </aside>
   );
 };

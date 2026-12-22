@@ -11,14 +11,16 @@ Targeted and tuned for **LG CineBeam Q (`HU710PB-GL`, software `03.00.30` / webO
 ## Features
 
 - **Full Stremio Account & Multi-Profile Support:** Sign in with password, QR link code, or authKey. Up to 5 profiles with PIN lock (includes pure-JS SHA-256 fallback for `file://` origins in Chromium 79), profile renaming, and addon sharing.
-- **CORS-Free Bundled Luna Service:** Ships with `com.mountaincastle47.alder.service` (strict Node.js v10/v12 CommonJS) to fetch Stremio addons, metadata, and subtitles without browser CORS restrictions, with automatic redirect handling and gzip/deflate decompression.
+- **CORS-Free Bundled Luna Service:** Ships with `com.mountaincastle47.alder.service` (strict Node.js v10/v12 CommonJS) invoked directly via native `PalmServiceBridge` / `WebOSServiceBridge` (no `webOSTV.js` required) to fetch Stremio addons, metadata, and subtitles without browser CORS restrictions, with automatic redirect handling and gzip/deflate decompression.
 - **webOS / CineBeam Q Codec-Safe Stream Ranking:** Prioritizes cached Debrid HTTPS streams with **H.264/HEVC + AAC/AC-3/E-AC-3 + HDR10**, and penalizes **DTS / DTS-HD MA / TrueHD / Dolby Vision-only** files that fail or play silently on the HU710PB hardware decoder. P2P/torrent streams are disabled by default on webOS.
 - **Smart Subtitles & Priority Ordering:**
   - Preferred multi-language `#1 / #2 / #3` priority selector with automatic OpenSubtitles v3 supplement (`opensubtitles-v3.strem.io`).
   - Player subtitle list filters to your preferred languages (with a search box to browse all available languages).
   - Remembers your chosen subtitle language per title across app restarts and next episodes.
-  - Custom HTML subtitle overlay supporting `.srt`, `.vtt`, and `.smi` (SAMI) with UTF-8 & Korean `EUC-KR` / `Windows-949` decoding, adjustable position, size, and delay.
-  - Fast pure-JS subtitle-to-subtitle **Auto-Sync** against hash-matched reference subtitles.
+  - Custom HTML subtitle overlay supporting `.srt`, `.vtt`, and `.smi` (SAMI) with UTF-8 & Korean `EUC-KR` / `Windows-949` decoding, adjustable position, size, color (`White`/`Yellow`/`Cyan`/`Green`), delay reset (`0s`), and **individual subtitle file browsing**.
+  - Fast pure-JS subtitle-to-subtitle **Auto-Sync** against hash-matched reference subtitles with 0ms `localStorage` resume cache.
+- **Smart Audio Track Selection & Playback Controls:** Auto-selects original language or preferred dub on multi-track streams, remembers manual audio track choices per title, and supports playback speed (`0.75x`–`2.0x`).
+- **In-App Update Checker:** Non-blocking GitHub Releases check + manual **Check for Updates** button in Settings → Profile & webOS.
 - **Binge & TV Ergonomics:**
   - IntroDB intro/outro skip markers with configurable binge auto-skip and always auto-skip.
   - Cross-season **Next Episode** auto-advance, mark-as-watched, and buffering failover with manual **Switch Stream**.
@@ -38,7 +40,7 @@ Targeted and tuned for **LG CineBeam Q (`HU710PB-GL`, software `03.00.30` / webO
 
 ## Sideloading on LG CineBeam / webOS TV
 
-1. Download **`com.mountaincastle47.alder_1.0.0_all.ipk`** from the [Releases](https://github.com/mountaincastle47/Alder-webOS/releases) page.
+1. Download **`com.mountaincastle47.alder_1.1.0_all.ipk`** from the [Releases](https://github.com/mountaincastle47/Alder-webOS/releases) page.
 2. Create a free account at [developer.lge.com](https://developer.lge.com/).
 3. On your LG CineBeam/TV, install **Developer Mode** from the LG Content Store, sign in, and turn **Dev Mode Status** and **Key Server** **ON**. Note the **IP Address** and **Passphrase**.
 4. **Option A — GUI (recommended):** Install [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop/releases), add your projector, and install the `.ipk`.
@@ -47,7 +49,7 @@ Targeted and tuned for **LG CineBeam Q (`HU710PB-GL`, software `03.00.30` / webO
    npm install -g @webos-tools/cli
    ares-setup-device -a cinebeam -i "<TV_IP_ADDRESS>" -p 9922 -u prisoner
    ares-get-key -d cinebeam
-   ares-install -d cinebeam com.mountaincastle47.alder_1.0.0_all.ipk
+   ares-install -d cinebeam com.mountaincastle47.alder_1.1.0_all.ipk
    ```
 
 ---

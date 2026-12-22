@@ -241,7 +241,26 @@ export function deleteProfile(id: string): void {
 }
 
 const TITLE_SUB_LANG_PREFIX = "alder_title_sub_lang_";
+const TITLE_AUDIO_LANG_PREFIX = "alder_title_audio_lang_";
 const WATCHED_PREFIX = "alder_watched_";
+
+export function getTitleAudioLang(profileId: string, metaId: string): string | null {
+  try {
+    return localStorage.getItem(`${TITLE_AUDIO_LANG_PREFIX}${profileId}_${metaId}`);
+  } catch {
+    return null;
+  }
+}
+
+export function setTitleAudioLang(profileId: string, metaId: string, langCode: string | null): void {
+  try {
+    const key = `${TITLE_AUDIO_LANG_PREFIX}${profileId}_${metaId}`;
+    if (langCode) localStorage.setItem(key, langCode);
+    else localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
 
 export function getTitleSubLang(profileId: string, metaId: string): string | null {
   try {

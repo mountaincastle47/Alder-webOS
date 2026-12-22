@@ -4,6 +4,7 @@ import { LanguageDropdown } from "../components/LanguageDropdown";
 import { isWebOS } from "../services/http";
 import { verifyMdblistApiKey, verifyTmdbApiKey } from "../services/metadata";
 import { deleteProfile } from "../services/profiles";
+import { checkForUpdate, CURRENT_VERSION, type UpdateCheckResult } from "../services/updater";
 import type {
   AutoSkipMode,
   Profile,
@@ -37,6 +38,9 @@ export const SettingsPage: React.FC<Props> = ({
 
   const [nameDraft, setNameDraft] = useState(profile.name);
   const [nameSaved, setNameSaved] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateMsg, setUpdateMsg] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
 
   useEffect(() => {
     setTmdbDraft(profile.settings.tmdbApiKey);
@@ -254,6 +258,32 @@ export const SettingsPage: React.FC<Props> = ({
                   onClick={() => onUpdateSettings({ subPos: p.val })}
                 >
                   {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="setting-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>Subtitle Color</div>
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                Choose a high-contrast color for projection viewing
+              </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center" }}>
+              {[
+                { label: "White", val: "#FFFFFF" },
+                { label: "Yellow", val: "#FDE047" },
+                { label: "Cyan", val: "#67E8F9" },
+                { label: "Green", val: "#86EFAC" },
+              ].map((c) => (
+                <button
+                  key={c.label}
+                  className={`tab-btn ${(s.subColor || "#FFFFFF").toUpperCase() === c.val ? "active" : ""}`}
+                  style={{ padding: "6px 12px", fontSize: 13, marginRight: 6 }}
+                  onClick={() => onUpdateSettings({ subColor: c.val })}
+                >
+                  {c.label}
                 </button>
               ))}
             </div>
@@ -574,12 +604,43 @@ export const SettingsPage: React.FC<Props> = ({
             <div>
               <div style={{ fontWeight: 600 }}>Platform Status</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Alder for webOS v1.0.0 · Target: LG CineBeam Q (HU710PB-GL, webOS 6.0 / Chromium 79)
+                Alder for webOS v{CURRENT_VERSION} · Target: LG CineBeam Q (HU710PB-GL, webOS 6.0 / Chromium 79)
               </div>
+              {updateMsg && (
+                <div style={{ fontSize: 12, color: updateInfo?.hasUpdate ? "#fbbf24" : "#4ade80", marginTop: 4 }}>
+                  {updateMsg}
+                </div>
+              )}
             </div>
-            <span className="pill-badge" style={{ color: lunaActive ? "#4ade80" : "#fbbf24" }}>
-              {lunaActive ? "Luna Proxy Active" : "Browser Mode"}
-            </span>
+            <div style={{ display: "flex", alignItems: "center" }}>
+              <button
+                className="btn-secondary"
+                disabled={checkingUpdate}
+                style={{ marginRight: 10 }}
+                onClick={async () => {
+                  setCheckingUpdate(true);
+                  setUpdateMsg(null);
+                  try {
+                    const res = await checkForUpdate();
+                    setUpdateInfo(res);
+                    setUpdateMsg(
+                      res.hasUpdate
+                        ? `Update available: v${res.latestVersion} on GitHub Releases`
+                        : `You're up to date (v${CURRENT_VERSION})`
+                    );
+                  } catch {
+                    setUpdateMsg("Could not reach GitHub right now");
+                  } finally {
+                    setCheckingUpdate(false);
+                  }
+                }}
+              >
+                {checkingUpdate ? "Checking..." : "Check for Updates"}
+              </button>
+              <span className="pill-badge" style={{ color: lunaActive ? "#4ade80" : "#fbbf24" }}>
+                {lunaActive ? "Luna Proxy Active" : "Browser Mode"}
+              </span>
+            </div>
           </div>
 
           <div className="setting-row">

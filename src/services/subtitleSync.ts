@@ -1,3 +1,25 @@
+const SYNC_CACHE_PREFIX = "alder_sub_sync_v1_";
+
+export function getCachedSyncOffset(key: string): number | null {
+  try {
+    const raw = localStorage.getItem(`${SYNC_CACHE_PREFIX}${key}`);
+    if (raw === null) return null;
+    const val = parseFloat(raw);
+    return Number.isFinite(val) ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedSyncOffset(key: string, offsetSec: number): void {
+  try {
+    if (!Number.isFinite(offsetSec)) return;
+    localStorage.setItem(`${SYNC_CACHE_PREFIX}${key}`, String(Math.round(offsetSec * 20) / 20));
+  } catch {
+    // ignore quota errors
+  }
+}
+
 export interface SubtitleCue {
   start: number; // seconds
   end: number; // seconds

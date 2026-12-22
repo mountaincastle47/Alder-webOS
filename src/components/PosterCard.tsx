@@ -12,6 +12,7 @@ interface Props {
 
 export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOpen, onPlay }) => {
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null);
+  const [imgFailed, setImgFailed] = useState(false);
   const progressPct =
     item._progress && item._progress.duration > 0
       ? Math.min(100, Math.round((item._progress.timeOffset / item._progress.duration) * 100))
@@ -32,7 +33,16 @@ export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOp
   return (
     <div
       className="poster-card"
+      role="button"
+      tabIndex={0}
+      data-focusable="true"
       onClick={() => onOpen(item)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          onOpen(item);
+        }
+      }}
       onMouseEnter={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
         const x = rect.right + 324 > window.innerWidth ? Math.max(16, rect.left - 322) : rect.right + 12;
@@ -42,8 +52,14 @@ export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOp
       onMouseLeave={() => setHoverPos(null)}
     >
       <div className="poster-img-wrap">
-        {item.poster ? (
-          <img src={item.poster} alt={item.name} loading="lazy" decoding="async" />
+        {item.poster && !imgFailed ? (
+          <img
+            src={item.poster}
+            alt={item.name}
+            loading="lazy"
+            decoding="async"
+            onError={() => setImgFailed(true)}
+          />
         ) : (
           <div style={{ padding: 14, fontSize: 13, color: "var(--text-muted)" }}>{item.name}</div>
         )}
@@ -76,15 +92,15 @@ export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOp
         createPortal(
           <div className="kai-hover-popup" style={{ left: hoverPos.x, top: hoverPos.y }}>
             <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>{item.name}</div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--text-muted)", marginBottom: 8 }}>
-              {item.releaseInfo && <span>{item.releaseInfo}</span>}
+            <div style={{ display: "flex", alignItems: "center", fontSize: 12, color: "var(--text-muted)", marginBottom: 8 }}>
+              {item.releaseInfo && <span style={{ marginRight: 8 }}>{item.releaseInfo}</span>}
               {!hideRatings && item.imdbRating && (
-                <span className="rating-pill">
+                <span className="rating-pill" style={{ marginRight: 8 }}>
                   <Star size={11} fill="#fbbf24" color="#fbbf24" /> {item.imdbRating}
                 </span>
               )}
               {item.genres?.slice(0, 2).map((g) => (
-                <span key={g} className="badge-chip">
+                <span key={g} className="badge-chip" style={{ marginRight: 6 }}>
                   {g}
                 </span>
               ))}
@@ -101,7 +117,7 @@ export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOp
                   overflow: "hidden",
                 }}
               >
-                {item.description}
+                {item.description.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")}
               </div>
             )}
           </div>,
