@@ -42,7 +42,7 @@ Targeted and tuned for **LG CineBeam Q (`HU710PB-GL`, software `03.00.30` / webO
 
 ## Sideloading on LG CineBeam / webOS TV
 
-1. Download **`com.mountaincastle47.alder_1.2.0_all.ipk`** from the [Releases](https://github.com/mountaincastle47/Alder-webOS/releases) page.
+1. Download **`com.mountaincastle47.alder_1.2.1_all.ipk`** from the [Releases](https://github.com/mountaincastle47/Alder-webOS/releases) page.
 2. Create a free account at [developer.lge.com](https://developer.lge.com/).
 3. On your LG CineBeam/TV, install **Developer Mode** from the LG Content Store, sign in, and turn **Dev Mode Status** and **Key Server** **ON**. Note the **IP Address** and **Passphrase**.
 4. **Option A — GUI (recommended):** Install [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop/releases), add your projector, and install the `.ipk`.
@@ -51,7 +51,7 @@ Targeted and tuned for **LG CineBeam Q (`HU710PB-GL`, software `03.00.30` / webO
    npm install -g @webos-tools/cli
    ares-setup-device -a cinebeam -i "<TV_IP_ADDRESS>" -p 9922 -u prisoner
    ares-get-key -d cinebeam
-   ares-install -d cinebeam com.mountaincastle47.alder_1.2.0_all.ipk
+   ares-install -d cinebeam com.mountaincastle47.alder_1.2.1_all.ipk
    ```
 
 ---

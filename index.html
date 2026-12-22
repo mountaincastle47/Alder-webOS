@@ -15,6 +15,29 @@
         overflow: hidden;
       }
     </style>
+    <script>
+      (function () {
+        function showBootError(msg) {
+          var root = document.getElementById("root");
+          if (!root || root.getAttribute("data-mounted") === "1") return;
+          root.innerHTML =
+            '<div style="padding:48px;font-family:sans-serif;color:#f3f4f7;background:#0b0c0f;height:100vh;box-sizing:border-box;">' +
+            '<h1 style="margin:0 0 12px;font-size:32px;">Alder Boot Error</h1>' +
+            '<pre style="white-space:pre-wrap;font-size:16px;color:#fca5a5;">' +
+            String(msg).replace(/</g, "&lt;") +
+            "</pre></div>";
+        }
+        window.addEventListener("error", function (e) {
+          var m = (e && e.error && e.error.stack) || (e && e.message) || "Unknown error";
+          showBootError(m);
+        });
+        window.addEventListener("unhandledrejection", function (e) {
+          var r = e && e.reason;
+          var m = (r && r.stack) || String(r || "Unhandled rejection");
+          showBootError(m);
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

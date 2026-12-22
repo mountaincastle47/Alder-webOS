@@ -6,7 +6,9 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { I18nProvider } from "./services/i18n";
 import "./styles/alder.css";
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+const rootEl = document.getElementById("root")!;
+rootEl.setAttribute("data-mounted", "1");
+ReactDOM.createRoot(rootEl).render(
   <React.StrictMode>
     <I18nProvider>
       <ErrorBoundary>
