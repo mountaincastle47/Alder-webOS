@@ -12,6 +12,7 @@ import { SearchPage, type SearchState } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { pickBestAudioTrackIndex } from "./services/audioSelector";
 import { nativeFetchBytes, platformBack } from "./services/http";
+import { useI18n } from "./services/i18n";
 import { inferOriginalLanguage, parseLangPrefs } from "./services/languages";
 import { fetchAnimeAiringSeason, fetchAnimeScheduleToday } from "./services/metadata";
 import {
@@ -91,6 +92,7 @@ interface PlaybackSession {
 }
 
 export const App: React.FC = () => {
+  const { setLang, t } = useI18n();
   const [profiles, setProfiles] = useState<Profile[]>(() => loadProfiles());
   const [activeProfile, setActiveProfile] = useState<Profile | null>(() => {
     const list = loadProfiles();
@@ -116,6 +118,7 @@ export const App: React.FC = () => {
     item: MetaPreview;
     videoId: string;
     label?: string;
+    rawStreams: Array<{ addonName: string; stream: any }>;
     streams: RankedStream[];
     loading: boolean;
   } | null>(null);
@@ -184,11 +187,11 @@ export const App: React.FC = () => {
     checkForUpdate()
       .then((res) => {
         if (res.hasUpdate) {
-          showToast(`Update available: v${res.latestVersion} — check Settings → Profile & webOS`);
+          showToast(t("settings.update_toast", { version: res.latestVersion }));
         }
       })
       .catch(() => {});
-  }, [showToast]);
+  }, [showToast, t]);
 
   // Global TV D-pad & LG Back button handling
   useEffect(() => {
@@ -482,7 +485,9 @@ export const App: React.FC = () => {
         const cached = getCachedSyncOffset(cacheKey);
         if (cached !== null) {
           setSubDelaySec(cached);
-          setSubAutoSyncStatus(`Synced ${cached >= 0 ? "+" : ""}${cached.toFixed(1)}s (cached)`);
+          setSubAutoSyncStatus(
+            t("player.synced_cached", { offset: `${cached >= 0 ? "+" : ""}${cached.toFixed(1)}` })
+          );
           return;
         }
       }
@@ -497,7 +502,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      setSubAutoSyncStatus("Syncing…");
+      setSubAutoSyncStatus(t("player.syncing"));
       try {
         const refRes = await nativeFetchBytes(refSub.url, { timeoutMs: 8000 });
         if (refRes.status < 200 || refRes.status >= 300) {
@@ -509,7 +514,9 @@ export const App: React.FC = () => {
         if (res.applied) {
           setSubDelaySec(res.offsetSec);
           if (cacheKey) setCachedSyncOffset(cacheKey, res.offsetSec);
-          setSubAutoSyncStatus(`Synced ${res.offsetSec >= 0 ? "+" : ""}${res.offsetSec.toFixed(1)}s`);
+          setSubAutoSyncStatus(
+            t("player.synced", { offset: `${res.offsetSec >= 0 ? "+" : ""}${res.offsetSec.toFixed(1)}` })
+          );
         } else {
           setSubAutoSyncStatus("");
         }
@@ -517,23 +524,23 @@ export const App: React.FC = () => {
         setSubAutoSyncStatus("");
       }
     },
-    [activeProfile]
+    [activeProfile, t]
   );
 
   const loadAddonSubtitle = useCallback(
     async (sub: AddonSubtitle, allSubs?: AddonSubtitle[], persistLang = true) => {
       try {
-        setSubAutoSyncStatus("Loading sub…");
+        setSubAutoSyncStatus(t("player.loading_sub"));
         const res = await nativeFetchBytes(sub.url, { timeoutMs: 10000 });
         if (res.status < 200 || res.status >= 300) {
-          showToast("Failed to download subtitle");
+          showToast(t("player.sub_dl_fail"));
           setSubAutoSyncStatus("");
           return;
         }
         const text = decodeSubtitleBytes(res.bytes);
         const cues = parseSubtitleText(text);
         if (cues.length === 0) {
-          showToast("Subtitle file had no readable lines");
+          showToast(t("player.sub_empty"));
           setSubAutoSyncStatus("");
           return;
         }
@@ -563,11 +570,11 @@ export const App: React.FC = () => {
           setSubAutoSyncStatus("");
         }
       } catch {
-        showToast("Subtitle download error");
+        showToast(t("player.sub_err"));
         setSubAutoSyncStatus("");
       }
     },
-    [activeProfile, addonSubtitles, refreshEmbeddedTracks, runAutoSyncAgainstRef, showToast]
+    [activeProfile, addonSubtitles, refreshEmbeddedTracks, runAutoSyncAgainstRef, showToast, t]
   );
 
   const startPlayback = useCallback(
@@ -581,7 +588,7 @@ export const App: React.FC = () => {
       isBinge = false
     ) => {
       if (!activeProfile || streams.length === 0) {
-        showToast("No playable streams found");
+        showToast(t("player.no_streams"));
         return;
       }
 
@@ -697,7 +704,7 @@ export const App: React.FC = () => {
   const handlePlayNextEpisode = useCallback(async () => {
     const sess = sessionRef.current;
     if (!sess || !activeProfile || !nextEpPreview) return;
-    setFailoverBanner(`Loading ${nextEpPreview.label}…`);
+    setFailoverBanner(t("player.loading_next", { label: nextEpPreview.label }));
     try {
       const raw = await fetchStreams(addons, sess.item.type, nextEpPreview.videoId);
       const ranked = rankStreams(raw, activeProfile.settings.streamPreference, activeProfile.settings.streamingServerUrl, {
@@ -708,13 +715,13 @@ export const App: React.FC = () => {
         titleName: sess.item.name,
       });
       if (ranked.length === 0) {
-        showToast("No playable streams for next episode");
+        showToast(t("player.next_no_streams"));
         setFailoverBanner(null);
         return;
       }
       void startPlayback(sess.item, nextEpPreview.videoId, ranked, 0, 0, nextEpPreview.label, true);
     } catch {
-      showToast("Failed to load next episode");
+      showToast(t("player.next_load_fail"));
       setFailoverBanner(null);
     }
   }, [activeProfile, addons, nextEpPreview, showToast, startPlayback]);
@@ -748,7 +755,13 @@ export const App: React.FC = () => {
     const sess = sessionRef.current;
     if (!sess || sess.streams.length <= 1) return;
     const nextIdx = (sess.currentIdx + 1) % sess.streams.length;
-    handleSwitchStream(nextIdx, `Switched to ${sess.streams[nextIdx].quality} · ${sess.streams[nextIdx].addonName}`);
+    handleSwitchStream(
+      nextIdx,
+      t("player.switched_to", {
+        quality: sess.streams[nextIdx].quality,
+        addon: sess.streams[nextIdx].addonName,
+      })
+    );
   }, [handleSwitchStream]);
 
   // Attach HTML5 <video> events for active session
@@ -831,7 +844,7 @@ export const App: React.FC = () => {
           sess.attempts < FAILOVER_MAX_TRIES &&
           sess.currentIdx + 1 < sess.streams.length
         ) {
-          handleSwitchStream(sess.currentIdx + 1, "Buffering detected — switching to backup stream");
+          handleSwitchStream(sess.currentIdx + 1, t("player.failover_buffer"));
         }
       }
     };
@@ -853,7 +866,12 @@ export const App: React.FC = () => {
       );
       if (curMarker) {
         activeMarkerRef.current = curMarker;
-        const lbl = curMarker.type === "credits" ? "Skip Credits" : curMarker.type === "recap" ? "Skip Recap" : "Skip Intro";
+        const lbl =
+          curMarker.type === "credits"
+            ? t("player.skip_credits")
+            : curMarker.type === "recap"
+            ? t("player.skip_recap")
+            : t("player.skip_intro");
         setNotifySkipText(lbl);
 
         const s = activeProfile?.settings;
@@ -899,7 +917,7 @@ export const App: React.FC = () => {
         outroAutoSkippedRef.current = true;
         void handlePlayNextEpisode();
       } else if (!curMarker && inOutroWindow) {
-        setNotifySkipText(nextEpPreview ? "Next Episode" : "Skip Credits");
+        setNotifySkipText(nextEpPreview ? t("player.next_episode") : t("player.skip_credits"));
       }
 
       // Save progress every 10s
@@ -928,10 +946,10 @@ export const App: React.FC = () => {
     const onError = () => {
       const sess = sessionRef.current;
       if (sess && sess.attempts < FAILOVER_MAX_TRIES && sess.currentIdx + 1 < sess.streams.length) {
-        handleSwitchStream(sess.currentIdx + 1, "Stream codec/network error — trying next source");
+        handleSwitchStream(sess.currentIdx + 1, t("player.failover_error"));
       } else {
         setBuffering(false);
-        setPlaybackError("Could not play this stream on webOS. Try another source.");
+        setPlaybackError(t("player.error_msg"));
       }
     };
 
@@ -978,7 +996,7 @@ export const App: React.FC = () => {
   const openPlayOrSources = useCallback(
     async (item: MetaPreview, videoId: string, forceSources = false, label?: string, startSecs = 0) => {
       if (!activeProfile) return;
-      setSourcesModal({ item, videoId, label, streams: [], loading: true });
+      setSourcesModal({ item, videoId, label, rawStreams: [], streams: [], loading: true });
       try {
         const raw = await fetchStreams(addons, item.type, videoId);
         const ranked = rankStreams(
@@ -999,13 +1017,13 @@ export const App: React.FC = () => {
           void startPlayback(item, videoId, ranked, 0, startSecs, label, false);
           return;
         }
-        setSourcesModal({ item, videoId, label, streams: ranked, loading: false });
+        setSourcesModal({ item, videoId, label, rawStreams: raw, streams: ranked, loading: false });
       } catch {
-        setSourcesModal({ item, videoId, label, streams: [], loading: false });
-        showToast("Failed to load streams");
+        setSourcesModal({ item, videoId, label, rawStreams: [], streams: [], loading: false });
+        showToast(t("player.streams_load_fail"));
       }
     },
-    [activeProfile, addons, showToast, startPlayback]
+    [activeProfile, addons, showToast, startPlayback, t]
   );
 
   const handleAddAddon = useCallback(
@@ -1015,7 +1033,7 @@ export const App: React.FC = () => {
       if (!addons.some((a) => a.transportUrl === addon.transportUrl)) {
         setAddons((prev) => [...prev, addon]);
       }
-      showToast(`Added ${addon.manifest.name}`);
+      showToast(t("addons.added_toast", { name: addon.manifest.name }));
     },
     [activeProfile, addons, showToast]
   );
@@ -1045,18 +1063,21 @@ export const App: React.FC = () => {
           // ignore
         }
       }
-      showToast(watched ? "Marked as watched" : "Marked as unwatched");
+      showToast(watched ? t("details.toast_watched") : t("details.toast_unwatched"));
     },
     [activeProfile, showToast]
   );
 
   if (!activeProfile) {
     return (
-      <ProfilePicker
+        <ProfilePicker
         profiles={profiles}
         onSelect={(p) => {
           setActiveProfile(p);
           setActiveProfileId(p.id);
+          if (p.settings.appLanguage === "ko" || p.settings.appLanguage === "en") {
+            setLang(p.settings.appLanguage);
+          }
           setProfiles(loadProfiles());
         }}
         onProfilesChanged={() => setProfiles(loadProfiles())}
@@ -1100,7 +1121,7 @@ export const App: React.FC = () => {
               setLibraryItems((prev) =>
                 exists ? prev.filter((l) => l.id !== it.id) : [it, ...prev]
               );
-              showToast(exists ? "Removed from library" : "Added to library");
+              showToast(exists ? t("details.toast_lib_removed") : t("details.toast_lib_added"));
             }}
             onMarkWatched={(it, videoIds, watched) => handleToggleWatched(it, videoIds, watched)}
             onPlay={(it, videoId, episodeLabel) =>
@@ -1132,7 +1153,7 @@ export const App: React.FC = () => {
           />
         ) : tab === "anime" ? (
           <HomePage
-            heading="Anime Schedule"
+            heading={t("nav.anime")}
             hero={animeRails[0]?.items[0] || null}
             heroItems={(animeRails[0]?.items || []).slice(0, 6)}
             hideHero={heroSource === "off"}
@@ -1193,6 +1214,24 @@ export const App: React.FC = () => {
           title={sourcesModal.item.name}
           streams={sourcesModal.streams}
           loading={sourcesModal.loading}
+          disableP2P={activeProfile.settings.disableP2P !== false}
+          onToggleP2P={() => {
+            const nextDisable = !(activeProfile.settings.disableP2P !== false);
+            handleUpdateSettings({ disableP2P: nextDisable });
+            const reRanked = rankStreams(
+              sourcesModal.rawStreams,
+              activeProfile.settings.streamPreference,
+              activeProfile.settings.streamingServerUrl,
+              {
+                disableP2P: nextDisable,
+                webosCodecSafe: activeProfile.settings.webosCodecSafe !== false,
+                sortOrder: activeProfile.settings.streamSortOrder,
+                videoId: sourcesModal.videoId,
+                titleName: sourcesModal.item.name,
+              }
+            );
+            setSourcesModal({ ...sourcesModal, streams: reRanked });
+          }}
           onClose={() => setSourcesModal(null)}
           onPick={(idx) => {
             const m = sourcesModal;
@@ -1266,7 +1305,10 @@ export const App: React.FC = () => {
             if (lowerQualityOfferIdx !== null) {
               const target = lowerQualityOfferIdx;
               setLowerQualityOfferIdx(null);
-              handleSwitchStream(target, `Switched to ${session.streams[target].quality}`);
+              handleSwitchStream(
+                target,
+                t("player.switched_quality", { quality: session.streams[target].quality })
+              );
             }
           }}
           onSelectAudioTrack={(idx) => {

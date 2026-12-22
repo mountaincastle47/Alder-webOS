@@ -16,6 +16,10 @@ export const PROFILE_COLORS = [
 
 export function defaultSettings(): ProfileSettings {
   return {
+    appLanguage:
+      typeof navigator !== "undefined" && (navigator.language || "").toLowerCase().startsWith("ko")
+        ? "ko"
+        : "en",
     streamPreference: "best_picture",
     streamSortOrder: "quality_size",
     autoPlayBest: true,

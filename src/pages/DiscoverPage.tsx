@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { PosterCard } from "../components/PosterCard";
+import { useI18n } from "../services/i18n";
 import { fetchCatalog } from "../services/stremio";
 import type { MetaPreview, StremioAddon } from "../services/types";
 
@@ -32,6 +33,7 @@ export const DiscoverPage: React.FC<Props> = ({
   onOpenDetails,
   onPlayNow,
 }) => {
+  const { t, tGenre, tCatalogTitle } = useI18n();
   const [mediaType, setMediaType] = useState<"movie" | "series">("movie");
   const [selectedKey, setSelectedKey] = useState<string>("");
   const [genre, setGenre] = useState<string>("All");
@@ -54,7 +56,7 @@ export const DiscoverPage: React.FC<Props> = ({
         const genreExtra = c.extra?.find((e) => e.name === "genre");
         out.push({
           key: `${addon.transportUrl}::${c.type}::${c.id}`,
-          label: `${c.name || c.id} (${addon.manifest.name})`,
+          label: `${tCatalogTitle(c.name || c.id)} (${addon.manifest.name})`,
           addon,
           id: c.id,
           type: c.type,
@@ -63,7 +65,7 @@ export const DiscoverPage: React.FC<Props> = ({
       }
     }
     return out;
-  }, [addons, mediaType]);
+  }, [addons, mediaType, tCatalogTitle]);
 
   const activeCatalog = useMemo(() => {
     return catalogs.find((c) => c.key === selectedKey) || catalogs[0] || null;
@@ -105,10 +107,10 @@ export const DiscoverPage: React.FC<Props> = ({
 
   return (
     <div className="page-pad">
-      <h1 className="page-heading">Discover</h1>
+      <h1 className="page-heading">{t("discover.title")}</h1>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", marginBottom: 28 }}>
-        <div className="settings-tabs" style={{ marginBottom: 0 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", marginBottom: 28 }}>
+        <div className="settings-tabs" style={{ marginBottom: 0, marginRight: 12 }}>
           <button
             className={`tab-btn ${mediaType === "movie" ? "active" : ""}`}
             onClick={() => {
@@ -116,7 +118,7 @@ export const DiscoverPage: React.FC<Props> = ({
               setGenre("All");
             }}
           >
-            Films
+            {t("common.films")}
           </button>
           <button
             className={`tab-btn ${mediaType === "series" ? "active" : ""}`}
@@ -125,13 +127,14 @@ export const DiscoverPage: React.FC<Props> = ({
               setGenre("All");
             }}
           >
-            Series
+            {t("common.series")}
           </button>
         </div>
 
         {catalogs.length > 0 && (
           <select
             className="select-field"
+            style={{ marginRight: 12 }}
             value={activeCatalog?.key || ""}
             onChange={(e) => {
               setSelectedKey(e.target.value);
@@ -151,10 +154,10 @@ export const DiscoverPage: React.FC<Props> = ({
           value={genre}
           onChange={(e) => setGenre(e.target.value)}
         >
-          <option value="All">Genre: All</option>
+          <option value="All">{t("discover.genre_all")}</option>
           {(activeCatalog?.genres || DEFAULT_GENRES).map((g) => (
             <option key={g} value={g}>
-              {g}
+              {tGenre(g)}
             </option>
           ))}
         </select>
@@ -162,33 +165,33 @@ export const DiscoverPage: React.FC<Props> = ({
 
       {loading && items.length === 0 ? (
         <div style={{ color: "var(--text-muted)", padding: "40px 0" }}>
-          Loading catalog…
+          {t("discover.loading")}
         </div>
       ) : items.length === 0 ? (
         <div style={{ color: "var(--text-muted)", padding: "40px 0" }}>
-          No items found for this filter.
+          {t("discover.empty")}
         </div>
       ) : (
         <>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 20 }}>
+          <div style={{ display: "flex", flexWrap: "wrap" }}>
             {items.map((item, i) => (
-              <PosterCard
-                key={`${item.id}-${i}`}
-                item={item}
-                hideRatings={hideRatings}
-                onOpen={onOpenDetails}
-                onPlay={onPlayNow}
-              />
+              <div key={`${item.id}-${i}`} style={{ marginRight: 20, marginBottom: 20 }}>
+                <PosterCard
+                  item={item}
+                  hideRatings={hideRatings}
+                  onOpen={onOpenDetails}
+                  onPlay={onPlayNow}
+                />
+              </div>
             ))}
           </div>
-
-          <div style={{ marginTop: 32, display: "flex", justifyContent: "center" }}>
+          <div style={{ textAlign: "center", marginTop: 28 }}>
             <button
               className="btn-secondary"
               disabled={loading}
               onClick={() => loadPage(false)}
             >
-              {loading ? "Loading…" : "Load More"}
+              {loading ? t("common.loading") : t("discover.load_more")}
             </button>
           </div>
         </>

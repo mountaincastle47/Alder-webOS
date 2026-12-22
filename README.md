@@ -10,6 +10,8 @@ Targeted and tuned for **LG CineBeam Q (`HU710PB-GL`, software `03.00.30` / webO
 
 ## Features
 
+- **Complete Korean (`한국어`) & English UI:** Instant `한국어 / English` switcher on both the Profile Picker and Settings. 100% localized screens, menus, genres, language names, codec warnings, toasts, and player overlay — plus auto-defaulting `#1 한국어` subtitles when creating a profile in Korean mode.
+- **Tactile P2P Streaming Toggle Button:** Clearly shows **`P2P OFF · Direct Only`** / **`P2P 꺼짐 · 직접 스트림만`** when off and **`P2P ON · Torrent Enabled`** / **`P2P 켜짐 · 토렌트 허용`** when on, right inside both **Settings** and the **Sources** modal.
 - **Full Stremio Account & Multi-Profile Support:** Sign in with password, QR link code, or authKey. Up to 5 profiles with PIN lock (includes pure-JS SHA-256 fallback for `file://` origins in Chromium 79), profile renaming, and addon sharing.
 - **CORS-Free Bundled Luna Service:** Ships with `com.mountaincastle47.alder.service` (strict Node.js v10/v12 CommonJS) invoked directly via native `PalmServiceBridge` / `WebOSServiceBridge` (no `webOSTV.js` required) to fetch Stremio addons, metadata, and subtitles without browser CORS restrictions, with automatic redirect handling and gzip/deflate decompression.
 - **webOS / CineBeam Q Codec-Safe Stream Ranking:** Prioritizes cached Debrid HTTPS streams with **H.264/HEVC + AAC/AC-3/E-AC-3 + HDR10**, and penalizes **DTS / DTS-HD MA / TrueHD / Dolby Vision-only** files that fail or play silently on the HU710PB hardware decoder. P2P/torrent streams are disabled by default on webOS.
@@ -40,7 +42,7 @@ Targeted and tuned for **LG CineBeam Q (`HU710PB-GL`, software `03.00.30` / webO
 
 ## Sideloading on LG CineBeam / webOS TV
 
-1. Download **`com.mountaincastle47.alder_1.1.0_all.ipk`** from the [Releases](https://github.com/mountaincastle47/Alder-webOS/releases) page.
+1. Download **`com.mountaincastle47.alder_1.2.0_all.ipk`** from the [Releases](https://github.com/mountaincastle47/Alder-webOS/releases) page.
 2. Create a free account at [developer.lge.com](https://developer.lge.com/).
 3. On your LG CineBeam/TV, install **Developer Mode** from the LG Content Store, sign in, and turn **Dev Mode Status** and **Key Server** **ON**. Note the **IP Address** and **Passphrase**.
 4. **Option A — GUI (recommended):** Install [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop/releases), add your projector, and install the `.ipk`.
@@ -49,7 +51,7 @@ Targeted and tuned for **LG CineBeam Q (`HU710PB-GL`, software `03.00.30` / webO
    npm install -g @webos-tools/cli
    ares-setup-device -a cinebeam -i "<TV_IP_ADDRESS>" -p 9922 -u prisoner
    ares-get-key -d cinebeam
-   ares-install -d cinebeam com.mountaincastle47.alder_1.1.0_all.ipk
+   ares-install -d cinebeam com.mountaincastle47.alder_1.2.0_all.ipk
    ```
 
 ---
@@ -60,6 +62,7 @@ Targeted and tuned for **LG CineBeam Q (`HU710PB-GL`, software `03.00.30` / webO
 npm install
 npm test
 npm run package:ipk
+npm run test:ipk   # Unpacks & virtually runs the actual .ipk with PalmServiceBridge + test MP4
 ```
 
 The packaged `.ipk` is output to `release/com.mountaincastle47.alder_1.0.0_all.ipk`.

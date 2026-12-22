@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ArrowDown, ArrowUp, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { useI18n } from "../services/i18n";
 import { fetchAddonManifest, setAddons } from "../services/stremio";
 import type { Profile, StremioAddon } from "../services/types";
 
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export const AddonsPage: React.FC<Props> = ({ profile, addons, onAddonsUpdated }) => {
+  const { t } = useI18n();
   const [urlInput, setUrlInput] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -33,7 +35,7 @@ export const AddonsPage: React.FC<Props> = ({ profile, addons, onAddonsUpdated }
       await persist([...filtered, addon]);
       setUrlInput("");
     } catch (err: any) {
-      setError(err.message || "Could not load addon manifest");
+      setError(err.message || t("addons.load_error"));
     } finally {
       setBusy(false);
     }
@@ -54,26 +56,26 @@ export const AddonsPage: React.FC<Props> = ({ profile, addons, onAddonsUpdated }
 
   return (
     <div className="page-pad">
-      <h1 className="page-heading">Addons</h1>
+      <h1 className="page-heading">{t("addons.title")}</h1>
       <p style={{ color: "var(--text-muted)", marginTop: -10, marginBottom: 22, fontSize: 14 }}>
-        Synced directly with your Stremio account. Reordering prioritizes which addon&apos;s streams and catalogs appear first.
+        {t("addons.desc")}
       </p>
 
-      <form onSubmit={handleInstall} style={{ display: "flex", gap: 10, maxWidth: 680, marginBottom: 22 }}>
+      <form onSubmit={handleInstall} style={{ display: "flex", maxWidth: 680, marginBottom: 22 }}>
         <input
           className="input-field"
-          style={{ flex: 1 }}
-          placeholder="Paste addon manifest URL (https://.../manifest.json or stremio://...)"
+          style={{ flex: 1, marginRight: 10 }}
+          placeholder={t("addons.placeholder")}
           value={urlInput}
           onChange={(e) => setUrlInput(e.target.value)}
         />
         <button className="btn-primary" type="submit" disabled={busy}>
-          <Plus size={16} /> {busy ? "Installing…" : "Install Addon"}
+          <Plus size={16} /> {busy ? t("addons.installing") : t("addons.install")}
         </button>
       </form>
       {error && <div style={{ color: "#f87171", marginBottom: 14 }}>{error}</div>}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 880 }}>
+      <div style={{ display: "flex", flexDirection: "column", maxWidth: 880 }}>
         {addons.map((a, idx) => {
           const configurable = a.manifest.behaviorHints?.configurable;
           const configUrl = a.transportUrl.replace(/\/manifest\.json$/i, "/configure");
@@ -81,9 +83,9 @@ export const AddonsPage: React.FC<Props> = ({ profile, addons, onAddonsUpdated }
             <div
               key={a.transportUrl}
               className="settings-section"
-              style={{ marginBottom: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}
+              style={{ marginBottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between" }}
             >
-              <div>
+              <div style={{ marginRight: 16 }}>
                 <div style={{ fontWeight: 600, fontSize: 15 }}>
                   {a.manifest.name}{" "}
                   <span style={{ fontSize: 12, color: "var(--text-dim)" }}>v{a.manifest.version || "1.0"}</span>
@@ -95,26 +97,36 @@ export const AddonsPage: React.FC<Props> = ({ profile, addons, onAddonsUpdated }
                 )}
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ display: "flex", alignItems: "center" }}>
                 {configurable && (
                   <a
                     href={configUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="btn-secondary"
-                    style={{ padding: "6px 12px", fontSize: 12.5, textDecoration: "none" }}
+                    style={{ padding: "6px 12px", fontSize: 12.5, textDecoration: "none", marginRight: 6 }}
                   >
-                    <ExternalLink size={13} /> Configure
+                    <ExternalLink size={13} style={{ marginRight: 4 }} /> {t("addons.configure")}
                   </a>
                 )}
-                <button className="nav-btn" title="Move Up" onClick={() => move(idx, -1)}>
+                <button
+                  className="nav-btn"
+                  title={t("common.move_up")}
+                  style={{ marginRight: 6 }}
+                  onClick={() => move(idx, -1)}
+                >
                   <ArrowUp size={16} />
                 </button>
-                <button className="nav-btn" title="Move Down" onClick={() => move(idx, 1)}>
+                <button
+                  className="nav-btn"
+                  title={t("common.move_down")}
+                  style={{ marginRight: 6 }}
+                  onClick={() => move(idx, 1)}
+                >
                   <ArrowDown size={16} />
                 </button>
                 {!a.flags?.protected && (
-                  <button className="nav-btn" title="Uninstall" onClick={() => remove(idx)}>
+                  <button className="nav-btn" title={t("addons.uninstall")} onClick={() => remove(idx)}>
                     <Trash2 size={16} />
                   </button>
                 )}

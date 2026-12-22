@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { LanguageDropdown } from "../components/LanguageDropdown";
 import { isWebOS } from "../services/http";
+import { useI18n } from "../services/i18n";
 import { verifyMdblistApiKey, verifyTmdbApiKey } from "../services/metadata";
 import { deleteProfile } from "../services/profiles";
 import { checkForUpdate, CURRENT_VERSION, type UpdateCheckResult } from "../services/updater";
@@ -27,6 +28,7 @@ export const SettingsPage: React.FC<Props> = ({
   onUpdateProfile,
   onProfileDeleted,
 }) => {
+  const { lang, setLang, t } = useI18n();
   const [tab, setTab] = useState<"playback" | "appearance" | "system">("playback");
 
   const [tmdbDraft, setTmdbDraft] = useState(profile.settings.tmdbApiKey);
@@ -50,20 +52,32 @@ export const SettingsPage: React.FC<Props> = ({
 
   const s = profile.settings;
   const lunaActive = isWebOS();
+  const p2pOff = s.disableP2P !== false;
+
+  const handleAppLangChange = (next: "ko" | "en") => {
+    setLang(next);
+    const patch: Partial<ProfileSettings> = { appLanguage: next };
+    if (next === "ko" && s.metadataLanguage === "en-US") {
+      patch.metadataLanguage = "ko-KR";
+    } else if (next === "en" && s.metadataLanguage === "ko-KR") {
+      patch.metadataLanguage = "en-US";
+    }
+    onUpdateSettings(patch);
+  };
 
   return (
     <div className="page-pad">
-      <h1 className="page-heading">Settings</h1>
+      <h1 className="page-heading">{t("settings.title")}</h1>
 
       <div className="settings-tabs">
         <button className={`tab-btn ${tab === "playback" ? "active" : ""}`} onClick={() => setTab("playback")}>
-          Playback &amp; Subtitles
+          {t("settings.tab_playback")}
         </button>
         <button className={`tab-btn ${tab === "appearance" ? "active" : ""}`} onClick={() => setTab("appearance")}>
-          Appearance &amp; Metadata
+          {t("settings.tab_appearance")}
         </button>
         <button className={`tab-btn ${tab === "system" ? "active" : ""}`} onClick={() => setTab("system")}>
-          Profile &amp; webOS
+          {t("settings.tab_system")}
         </button>
       </div>
 
@@ -71,9 +85,26 @@ export const SettingsPage: React.FC<Props> = ({
         <div className="settings-section">
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>webOS Codec-Safe Stream Ranking</div>
+              <div style={{ fontWeight: 600 }}>{t("p2p.setting_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Prioritizes H.264/HEVC + AAC/AC-3/E-AC-3 + HDR10 streams and avoids DTS/TrueHD/DV-only files on LG CineBeam Q
+                {t("p2p.setting_desc")}
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`p2p-toggle-btn ${p2pOff ? "off" : "on"}`}
+              onClick={() => onUpdateSettings({ disableP2P: !p2pOff })}
+            >
+              <span className="status-dot" />
+              {p2pOff ? t("p2p.off_label") : t("p2p.on_label")}
+            </button>
+          </div>
+
+          <div className="setting-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>{t("settings.codec_safe_title")}</div>
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                {t("settings.codec_safe_desc")}
               </div>
             </div>
             <input
@@ -85,9 +116,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Stream Preference</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.stream_pref_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Alder ranks sources using plain words (no release jargon needed)
+                {t("settings.stream_pref_desc")}
               </div>
             </div>
             <select
@@ -95,17 +126,17 @@ export const SettingsPage: React.FC<Props> = ({
               value={s.streamPreference}
               onChange={(e) => onUpdateSettings({ streamPreference: e.target.value as StreamPreference })}
             >
-              <option value="best_picture">Best picture (4K HDR10)</option>
-              <option value="balanced">Balanced (1080p / 4K)</option>
-              <option value="fast_start">Fast start (720p / 1080p)</option>
+              <option value="best_picture">{t("profile.pref_best")}</option>
+              <option value="balanced">{t("profile.pref_balanced")}</option>
+              <option value="fast_start">{t("profile.pref_fast")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Stream Picking Order</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.stream_order_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Prioritizes accurate title/episode, cached Debrid, and compatible codecs first
+                {t("settings.stream_order_desc")}
               </div>
             </div>
             <select
@@ -113,18 +144,18 @@ export const SettingsPage: React.FC<Props> = ({
               value={s.streamSortOrder ?? "quality_size"}
               onChange={(e) => onUpdateSettings({ streamSortOrder: e.target.value as StreamSortOrder })}
             >
-              <option value="quality_size">Cached → Highest Quality → Largest Size</option>
-              <option value="size_quality">Cached → Largest Size → Highest Quality</option>
-              <option value="quality_smallest">Cached → Highest Quality → Smallest Size</option>
-              <option value="addon_order">Cached → Add-on Order</option>
+              <option value="quality_size">{t("settings.order_quality_size")}</option>
+              <option value="size_quality">{t("settings.order_size_quality")}</option>
+              <option value="quality_smallest">{t("settings.order_quality_smallest")}</option>
+              <option value="addon_order">{t("settings.order_addon")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Press Play, It Plays (Auto-Play &amp; Failover)</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.autoplay_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Starts the best match immediately and switches streams automatically if playback fails
+                {t("settings.autoplay_desc")}
               </div>
             </div>
             <input
@@ -136,9 +167,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Auto-Switch Stream on Heavy Buffering</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.autoswitch_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Automatically switches to the next stream after 3 stalls within 45 seconds
+                {t("settings.autoswitch_desc")}
               </div>
             </div>
             <input
@@ -150,23 +181,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Disable P2P / Torrent Streaming</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.audio_langs_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Recommended on webOS: only show direct HTTP / Debrid streams (no local torrent engine on projector)
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={s.disableP2P !== false}
-              onChange={(e) => onUpdateSettings({ disableP2P: e.target.checked })}
-            />
-          </div>
-
-          <div className="setting-row">
-            <div>
-              <div style={{ fontWeight: 600 }}>Preferred Audio Languages</div>
-              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Select one or more audio languages in priority order
+                {t("settings.audio_langs_desc")}
               </div>
             </div>
             <LanguageDropdown
@@ -177,9 +194,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Audio Dubbing Preference</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.audio_dub_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Choose original audio or your preferred dubbed language when multiple tracks exist
+                {t("settings.audio_dub_desc")}
               </div>
             </div>
             <select
@@ -189,17 +206,17 @@ export const SettingsPage: React.FC<Props> = ({
                 onUpdateSettings({ audioDubPreference: e.target.value as "original" | "dub" | "none" })
               }
             >
-              <option value="original">Original audio first (automatic)</option>
-              <option value="dub">Preferred / dubbed language first</option>
-              <option value="none">No preference (file default)</option>
+              <option value="original">{t("settings.dub_original")}</option>
+              <option value="dub">{t("settings.dub_preferred")}</option>
+              <option value="none">{t("settings.dub_none")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Preferred Subtitle Languages</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.sub_langs_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Priority order (#1 loaded first). Player subtitle list filters to your selected languages.
+                {t("settings.sub_langs_desc")}
               </div>
             </div>
             <LanguageDropdown
@@ -210,9 +227,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Subtitle Auto-Sync (Reference Match)</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.autosync_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Automatically aligns external subtitles against a hash-matched reference subtitle
+                {t("settings.autosync_desc")}
               </div>
             </div>
             <input
@@ -224,9 +241,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Rejected Subtitle Keywords</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.reject_subs_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Skip unwanted subtitle tracks matching these comma-separated words
+                {t("settings.reject_subs_desc")}
               </div>
             </div>
             <input
@@ -238,21 +255,21 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Subtitle Vertical Position</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.sub_pos_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                0% = Top of screen, 100% = Bottom edge
+                {t("settings.sub_pos_desc")}
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap" }}>
               {[
-                { label: "Top", val: 12 },
-                { label: "Upper", val: 25 },
-                { label: "Raised", val: 80 },
-                { label: "Default", val: 90 },
-                { label: "Bottom", val: 96 },
+                { label: t("sub.pos_top"), val: 12 },
+                { label: t("sub.pos_upper"), val: 25 },
+                { label: t("sub.pos_raised"), val: 80 },
+                { label: t("sub.pos_default"), val: 90 },
+                { label: t("sub.pos_bottom"), val: 96 },
               ].map((p) => (
                 <button
-                  key={p.label}
+                  key={p.val}
                   className={`tab-btn ${(s.subPos ?? 90) === p.val ? "active" : ""}`}
                   style={{ padding: "6px 12px", fontSize: 13, marginRight: 6 }}
                   onClick={() => onUpdateSettings({ subPos: p.val })}
@@ -265,20 +282,20 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Subtitle Color</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.sub_color_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Choose a high-contrast color for projection viewing
+                {t("settings.sub_color_desc")}
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center" }}>
               {[
-                { label: "White", val: "#FFFFFF" },
-                { label: "Yellow", val: "#FDE047" },
-                { label: "Cyan", val: "#67E8F9" },
-                { label: "Green", val: "#86EFAC" },
+                { label: t("sub.color_white"), val: "#FFFFFF" },
+                { label: t("sub.color_yellow"), val: "#FDE047" },
+                { label: t("sub.color_cyan"), val: "#67E8F9" },
+                { label: t("sub.color_green"), val: "#86EFAC" },
               ].map((c) => (
                 <button
-                  key={c.label}
+                  key={c.val}
                   className={`tab-btn ${(s.subColor || "#FFFFFF").toUpperCase() === c.val ? "active" : ""}`}
                   style={{ padding: "6px 12px", fontSize: 13, marginRight: 6 }}
                   onClick={() => onUpdateSettings({ subColor: c.val })}
@@ -291,9 +308,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Subtitle Size</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.sub_size_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Adjust subtitle text scale for comfortable projection viewing
+                {t("settings.sub_size_desc")}
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center" }}>
@@ -312,9 +329,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Auto-Skip Intros When Binge-Watching</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.skip_intro_binge_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Netflix-style: automatically skip intros when advancing to the next episode
+                {t("settings.skip_intro_binge_desc")}
               </div>
             </div>
             <input
@@ -326,9 +343,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Always Auto-Skip Intros</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.skip_intro_always_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Automatically skip intros even on the first episode you start
+                {t("settings.skip_intro_always_desc")}
               </div>
             </div>
             <input
@@ -340,9 +357,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Auto-Skip Intro Source</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.skip_intro_mode_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Verified IntroDB markers only, or include automatic intro detection
+                {t("settings.skip_intro_mode_desc")}
               </div>
             </div>
             <select
@@ -350,16 +367,16 @@ export const SettingsPage: React.FC<Props> = ({
               value={s.autoSkipMode ?? "verified_only"}
               onChange={(e) => onUpdateSettings({ autoSkipMode: e.target.value as AutoSkipMode })}
             >
-              <option value="verified_only">Verified Only (IntroDB)</option>
-              <option value="verified_and_auto">Verified + Automatic</option>
+              <option value="verified_only">{t("settings.skip_mode_verified")}</option>
+              <option value="verified_and_auto">{t("settings.skip_mode_auto")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Auto-Skip Outros When Binge-Watching</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.skip_outro_binge_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Jump to the next episode automatically when end credits start during a binge
+                {t("settings.skip_outro_binge_desc")}
               </div>
             </div>
             <input
@@ -371,9 +388,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Always Auto-Skip Outros</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.skip_outro_always_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Automatically advance to the next episode on credits even on the first episode
+                {t("settings.skip_outro_always_desc")}
               </div>
             </div>
             <input
@@ -385,9 +402,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Auto-Skip Outro Source</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.skip_outro_mode_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Verified IntroDB credits only, or include automatic end-credits detection
+                {t("settings.skip_outro_mode_desc")}
               </div>
             </div>
             <select
@@ -395,8 +412,8 @@ export const SettingsPage: React.FC<Props> = ({
               value={s.autoSkipOutroMode ?? "verified_only"}
               onChange={(e) => onUpdateSettings({ autoSkipOutroMode: e.target.value as AutoSkipMode })}
             >
-              <option value="verified_only">Verified Only (IntroDB)</option>
-              <option value="verified_and_auto">Verified + Automatic</option>
+              <option value="verified_only">{t("settings.skip_mode_verified")}</option>
+              <option value="verified_and_auto">{t("settings.skip_mode_auto")}</option>
             </select>
           </div>
         </div>
@@ -406,9 +423,34 @@ export const SettingsPage: React.FC<Props> = ({
         <div className="settings-section">
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>OLED Pure Black Mode</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.app_lang_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Deep true-black backgrounds for maximum contrast in dark rooms
+                {t("settings.app_lang_desc")}
+              </div>
+            </div>
+            <div className="lang-switcher">
+              <button
+                type="button"
+                className={lang === "ko" ? "active" : ""}
+                onClick={() => handleAppLangChange("ko")}
+              >
+                한국어
+              </button>
+              <button
+                type="button"
+                className={lang === "en" ? "active" : ""}
+                onClick={() => handleAppLangChange("en")}
+              >
+                English
+              </button>
+            </div>
+          </div>
+
+          <div className="setting-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>{t("settings.oled_title")}</div>
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                {t("settings.oled_desc")}
               </div>
             </div>
             <input
@@ -420,9 +462,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Hero Banner Source</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.hero_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Choose what appears in the featured banner on Home (or disable it)
+                {t("settings.hero_desc")}
               </div>
             </div>
             <select
@@ -434,17 +476,17 @@ export const SettingsPage: React.FC<Props> = ({
                 })
               }
             >
-              <option value="cinemeta">Popular (Cinemeta)</option>
-              <option value="anime_schedule">Anime Schedule (Airing Today)</option>
-              <option value="off">Disabled (Hide Hero Banner)</option>
+              <option value="cinemeta">{t("settings.hero_cinemeta")}</option>
+              <option value="anime_schedule">{t("settings.hero_anime")}</option>
+              <option value="off">{t("settings.hero_off")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Ratings Display</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.ratings_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Choose which rating badges appear on posters and details
+                {t("settings.ratings_desc")}
               </div>
             </div>
             <select
@@ -452,25 +494,25 @@ export const SettingsPage: React.FC<Props> = ({
               value={s.ratingsDisplay}
               onChange={(e) => onUpdateSettings({ ratingsDisplay: e.target.value as RatingsDisplay })}
             >
-              <option value="off">Off (Hide all ratings)</option>
-              <option value="imdb">IMDb only</option>
-              <option value="both">IMDb + Letterboxd</option>
-              <option value="all">All ratings (IMDb / Trakt / RT / MAL)</option>
+              <option value="off">{t("settings.ratings_off")}</option>
+              <option value="imdb">{t("settings.ratings_imdb")}</option>
+              <option value="both">{t("settings.ratings_both")}</option>
+              <option value="all">{t("settings.ratings_all")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>TMDB API Key (Optional)</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.tmdb_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Enriches posters, localized titles, cast photos, and metadata
+                {t("settings.tmdb_desc")}
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center" }}>
               <input
                 className="input-field"
                 type="password"
-                placeholder="Paste TMDB API key..."
+                placeholder={t("settings.tmdb_placeholder")}
                 value={tmdbDraft}
                 onChange={(e) => setTmdbDraft(e.target.value)}
                 style={{ marginRight: 8 }}
@@ -482,7 +524,7 @@ export const SettingsPage: React.FC<Props> = ({
                   const key = tmdbDraft.trim();
                   if (!key) {
                     onUpdateSettings({ tmdbApiKey: "" });
-                    setTmdbMsg({ ok: true, text: "Cleared" });
+                    setTmdbMsg({ ok: true, text: t("common.clear") });
                     return;
                   }
                   setVerifyingTmdb(true);
@@ -490,13 +532,13 @@ export const SettingsPage: React.FC<Props> = ({
                   setVerifyingTmdb(false);
                   if (res.ok) {
                     onUpdateSettings({ tmdbApiKey: key });
-                    setTmdbMsg({ ok: true, text: "Verified & saved" });
+                    setTmdbMsg({ ok: true, text: t("common.verified_saved") });
                   } else {
-                    setTmdbMsg({ ok: false, text: res.error || "Invalid key" });
+                    setTmdbMsg({ ok: false, text: res.error || t("common.invalid_key") });
                   }
                 }}
               >
-                {verifyingTmdb ? "Checking..." : "Verify"}
+                {verifyingTmdb ? t("common.checking") : t("common.verify")}
               </button>
             </div>
           </div>
@@ -508,16 +550,16 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>MDBList API Key (Optional)</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.mdblist_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Adds Letterboxd, Trakt, Rotten Tomatoes, and Metacritic ratings
+                {t("settings.mdblist_desc")}
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center" }}>
               <input
                 className="input-field"
                 type="password"
-                placeholder="Paste MDBList API key..."
+                placeholder={t("settings.mdblist_placeholder")}
                 value={mdblistDraft}
                 onChange={(e) => setMdblistDraft(e.target.value)}
                 style={{ marginRight: 8 }}
@@ -529,7 +571,7 @@ export const SettingsPage: React.FC<Props> = ({
                   const key = mdblistDraft.trim();
                   if (!key) {
                     onUpdateSettings({ mdblistApiKey: "" });
-                    setMdblistMsg({ ok: true, text: "Cleared" });
+                    setMdblistMsg({ ok: true, text: t("common.clear") });
                     return;
                   }
                   setVerifyingMdblist(true);
@@ -537,13 +579,13 @@ export const SettingsPage: React.FC<Props> = ({
                   setVerifyingMdblist(false);
                   if (res.ok) {
                     onUpdateSettings({ mdblistApiKey: key });
-                    setMdblistMsg({ ok: true, text: "Verified & saved" });
+                    setMdblistMsg({ ok: true, text: t("common.verified_saved") });
                   } else {
-                    setMdblistMsg({ ok: false, text: res.error || "Invalid key" });
+                    setMdblistMsg({ ok: false, text: res.error || t("common.invalid_key") });
                   }
                 }}
               >
-                {verifyingMdblist ? "Checking..." : "Verify"}
+                {verifyingMdblist ? t("common.checking") : t("common.verify")}
               </button>
             </div>
           </div>
@@ -559,9 +601,9 @@ export const SettingsPage: React.FC<Props> = ({
         <div className="settings-section">
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Profile Name</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.profile_name_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Rename the currently active profile
+                {t("settings.profile_name_desc")}
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center" }}>
@@ -581,16 +623,16 @@ export const SettingsPage: React.FC<Props> = ({
                   window.setTimeout(() => setNameSaved(false), 2000);
                 }}
               >
-                {nameSaved ? "Saved" : "Save"}
+                {nameSaved ? t("common.saved") : t("common.save")}
               </button>
             </div>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>External Streaming Server URL (Optional)</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.server_url_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Only needed if P2P is enabled and you run Stremio Server on another device on your LAN
+                {t("settings.server_url_desc")}
               </div>
             </div>
             <input
@@ -602,9 +644,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Platform Status</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.platform_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Alder for webOS v{CURRENT_VERSION} · Target: LG CineBeam Q (HU710PB-GL, webOS 6.0 / Chromium 79)
+                {t("settings.platform_desc", { version: CURRENT_VERSION })}
               </div>
               {updateMsg && (
                 <div style={{ fontSize: 12, color: updateInfo?.hasUpdate ? "#fbbf24" : "#4ade80", marginTop: 4 }}>
@@ -625,38 +667,38 @@ export const SettingsPage: React.FC<Props> = ({
                     setUpdateInfo(res);
                     setUpdateMsg(
                       res.hasUpdate
-                        ? `Update available: v${res.latestVersion} on GitHub Releases`
-                        : `You're up to date (v${CURRENT_VERSION})`
+                        ? t("settings.update_available", { version: res.latestVersion })
+                        : t("settings.update_latest", { version: CURRENT_VERSION })
                     );
                   } catch {
-                    setUpdateMsg("Could not reach GitHub right now");
+                    setUpdateMsg(t("settings.update_err"));
                   } finally {
                     setCheckingUpdate(false);
                   }
                 }}
               >
-                {checkingUpdate ? "Checking..." : "Check for Updates"}
+                {checkingUpdate ? t("common.checking") : t("settings.check_updates")}
               </button>
               <span className="pill-badge" style={{ color: lunaActive ? "#4ade80" : "#fbbf24" }}>
-                {lunaActive ? "Luna Proxy Active" : "Browser Mode"}
+                {lunaActive ? t("settings.luna_active") : t("settings.browser_mode")}
               </span>
             </div>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Developer Mode Reminder</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.devmode_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Remember to extend the LG Developer Mode session before it hits 0 hours so sideloaded apps stay installed.
+                {t("settings.devmode_desc")}
               </div>
             </div>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600, color: "#f87171" }}>Delete This Profile</div>
+              <div style={{ fontWeight: 600, color: "#f87171" }}>{t("settings.delete_profile_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Removes local profile settings and history from this device
+                {t("settings.delete_profile_desc")}
               </div>
             </div>
             <button
@@ -668,7 +710,7 @@ export const SettingsPage: React.FC<Props> = ({
               }}
             >
               <Trash2 size={15} style={{ marginRight: 6, verticalAlign: "middle" }} />
-              Delete Profile
+              {t("settings.delete_profile_btn")}
             </button>
           </div>
         </div>

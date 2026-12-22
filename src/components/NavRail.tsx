@@ -8,6 +8,7 @@ import {
   Search,
   Settings,
 } from "lucide-react";
+import { useI18n } from "../services/i18n";
 import type { Profile } from "../services/types";
 
 export type NavTab =
@@ -34,19 +35,22 @@ export const NavRail: React.FC<Props> = ({
   onSwitchProfile,
   autoHide,
 }) => {
+  const { t } = useI18n();
   const items: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
-    { id: "home", label: "Home", icon: <Home size={20} /> },
-    { id: "discover", label: "Discover", icon: <Compass size={20} /> },
-    { id: "anime", label: "Anime Schedule", icon: <CalendarDays size={20} /> },
-    { id: "library", label: "My Alder", icon: <Bookmark size={20} /> },
-    { id: "search", label: "Search", icon: <Search size={20} /> },
-    { id: "addons", label: "Addons", icon: <Puzzle size={20} /> },
-    { id: "settings", label: "Settings", icon: <Settings size={20} /> },
+    { id: "home", label: t("nav.home"), icon: <Home size={20} /> },
+    { id: "discover", label: t("nav.discover"), icon: <Compass size={20} /> },
+    { id: "anime", label: t("nav.anime"), icon: <CalendarDays size={20} /> },
+    { id: "library", label: t("nav.library"), icon: <Bookmark size={20} /> },
+    { id: "search", label: t("nav.search"), icon: <Search size={20} /> },
+    { id: "addons", label: t("nav.addons"), icon: <Puzzle size={20} /> },
+    { id: "settings", label: t("nav.settings"), icon: <Settings size={20} /> },
   ];
+
+  const switchLabel = t("nav.switch_profile", { name: profile.name });
 
   return (
     <aside className={`nav-rail ${autoHide ? "auto-hide" : ""}`}>
-      <div className="nav-logo" title="Alder for webOS">
+      <div className="nav-logo" title="Alder webOS">
         A
       </div>
       {items.map((it) => (
@@ -66,8 +70,8 @@ export const NavRail: React.FC<Props> = ({
         type="button"
         className="profile-dot"
         style={{ background: profile.color, border: "none" }}
-        title={`${profile.name} — Switch Profile`}
-        aria-label={`Switch profile (${profile.name})`}
+        title={switchLabel}
+        aria-label={switchLabel}
         onClick={onSwitchProfile}
       >
         {profile.name.slice(0, 1).toUpperCase()}

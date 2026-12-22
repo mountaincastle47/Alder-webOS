@@ -25,6 +25,15 @@ import {
   setCachedSyncOffset,
 } from "./subtitleSync";
 import { shouldAutoSkipIntro, shouldAutoSkipOutro } from "./timelineMarkers";
+import {
+  formatLocalizedClock,
+  formatMessage,
+  TRANSLATIONS,
+  translateCatalogTitle,
+  translateGenre,
+  type TranslationKey,
+} from "./i18n";
+import { WORLD_LANGUAGES } from "./languages";
 
 afterEach(() => {
   delete (globalThis as any).window;
@@ -318,5 +327,63 @@ describe("Pure-JS SHA-256 fallback (Chromium 79 file://)", () => {
     expect(sha256HexFallback("")).toBe(
       "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     );
+  });
+});
+
+describe("Complete Korean (한국어) i18n anti-leakage & P2P toggle tests", () => {
+  const extractPlaceholders = (s: string) =>
+    (s.match(/\{[a-zA-Z0-9_]+\}/g) || []).sort().join(",");
+
+  it("has 100% key parity and matching {placeholders} between en and ko", () => {
+    const enKeys = Object.keys(TRANSLATIONS.en).sort();
+    const koKeys = Object.keys(TRANSLATIONS.ko).sort();
+    expect(koKeys).toEqual(enKeys);
+
+    for (const k of enKeys as TranslationKey[]) {
+      const enVal = TRANSLATIONS.en[k];
+      const koVal = TRANSLATIONS.ko[k];
+      expect(koVal.trim().length, `Empty ko value for ${k}`).toBeGreaterThan(0);
+      expect(extractPlaceholders(koVal), `Placeholder mismatch for ${k}`).toBe(
+        extractPlaceholders(enVal)
+      );
+      // Every Korean string must actually contain Hangul (no untranslated English copy)
+      expect(/[가-힣]/.test(koVal), `Missing Hangul in ko string ${k}: "${koVal}"`).toBe(true);
+    }
+  });
+
+  it("has Korean names for every world language entry", () => {
+    for (const l of WORLD_LANGUAGES) {
+      expect(l.koName.trim().length, `Missing koName for ${l.code}`).toBeGreaterThan(0);
+      expect(/[가-힣]/.test(l.koName), `koName for ${l.code} missing Hangul: ${l.koName}`).toBe(true);
+    }
+  });
+
+  it("translates genres, catalog titles, messages, and clocks naturally into Korean", () => {
+    expect(translateGenre("Sci-Fi", "ko")).toBe("SF");
+    expect(translateGenre("Action", "ko")).toBe("액션");
+    expect(translateGenre("Drama", "ko")).toBe("드라마");
+    expect(translateCatalogTitle("Popular Movies", "ko")).toBe("인기 영화");
+    expect(translateCatalogTitle("Airing Today", "ko")).toBe("오늘 방영 애니");
+    expect(formatMessage("ko", "p2p.off_label")).toBe("P2P 꺼짐 · 직접 스트림만");
+    expect(formatMessage("ko", "p2p.on_label")).toBe("P2P 켜짐 · 토렌트 허용");
+    expect(formatMessage("ko", "player.ends_at", { time: "오후 6:53" })).toBe("오후 6:53 종료");
+    expect(formatLocalizedClock(new Date(2026, 0, 1, 18, 53), "ko")).toBe("오후 6:53");
+    expect(formatLocalizedClock(new Date(2026, 0, 1, 9, 5), "ko")).toBe("오전 9:05");
+  });
+
+  it("toggles P2P streams cleanly and emits structured codecWarningCode", () => {
+    const items = [
+      { addonName: "Direct", stream: { name: "[RD+] 1080p", title: "Film.1080p.DDP.H.264 2 GB", url: "https://d/1" } },
+      { addonName: "Torrent", stream: { name: "1080p P2P", title: "Film.1080p.AAC 3 GB", infoHash: "abc123", fileIdx: 0 } },
+      { addonName: "Bad", stream: { name: "[RD+] 4K", title: "Film.2160p.DV.TrueHD 50 GB", url: "https://d/2" } },
+    ];
+    const offList = rankStreams(items, "best_picture", "http://127.0.0.1:11470", { disableP2P: true, webosCodecSafe: true });
+    expect(offList.length).toBe(2);
+    expect(offList.every((s) => !s.isP2P)).toBe(true);
+    expect(offList[1].codecWarningCode).toBe("both");
+
+    const onList = rankStreams(items, "best_picture", "http://127.0.0.1:11470", { disableP2P: false, webosCodecSafe: true });
+    expect(onList.length).toBe(3);
+    expect(onList.some((s) => s.isP2P)).toBe(true);
   });
 });

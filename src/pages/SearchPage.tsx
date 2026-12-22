@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Search as SearchIcon, X } from "lucide-react";
 import { PosterCard } from "../components/PosterCard";
+import { useI18n } from "../services/i18n";
 import { addRecentSearch, getRecentSearches } from "../services/profiles";
 import { fetchCatalog } from "../services/stremio";
 import type { MetaPreview, StremioAddon } from "../services/types";
@@ -30,6 +31,7 @@ export const SearchPage: React.FC<Props> = ({
   onOpenDetails,
   onPlayNow,
 }) => {
+  const { t } = useI18n();
   const [loading, setLoading] = useState(false);
   const [recent, setRecent] = useState<string[]>(() => getRecentSearches(profileId));
 
@@ -96,15 +98,15 @@ export const SearchPage: React.FC<Props> = ({
 
   return (
     <div className="page-pad">
-      <h1 className="page-heading">Search</h1>
+      <h1 className="page-heading">{t("search.title")}</h1>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           runSearch(state.query);
         }}
-        style={{ display: "flex", gap: 10, maxWidth: 640, marginBottom: 18 }}
+        style={{ display: "flex", maxWidth: 640, marginBottom: 18 }}
       >
-        <div style={{ position: "relative", flex: 1 }}>
+        <div style={{ position: "relative", flex: 1, marginRight: 10 }}>
           <SearchIcon
             size={18}
             style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", opacity: 0.5 }}
@@ -112,7 +114,7 @@ export const SearchPage: React.FC<Props> = ({
           <input
             className="input-field"
             style={{ width: "100%", paddingLeft: 42, paddingRight: 36, fontSize: 15 }}
-            placeholder="Search films, series, anime across all addons…"
+            placeholder={t("search.placeholder")}
             value={state.query}
             onChange={(e) => onChangeState({ ...state, query: e.target.value })}
             autoFocus={!state.results.length}
@@ -121,7 +123,7 @@ export const SearchPage: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onChangeState({ query: "", results: [], typeFilter: "all" })}
-              title="Clear search"
+              title={t("common.clear_search")}
               style={{
                 position: "absolute",
                 right: 10,
@@ -139,7 +141,7 @@ export const SearchPage: React.FC<Props> = ({
           )}
         </div>
         <button className="btn-primary" type="submit" disabled={loading}>
-          {loading ? "Searching…" : "Search"}
+          {loading ? t("search.searching") : t("common.search")}
         </button>
       </form>
 
@@ -147,9 +149,9 @@ export const SearchPage: React.FC<Props> = ({
         <div className="settings-tabs" style={{ marginBottom: 22 }}>
           {(
             [
-              { id: "all", label: `All (${counts.all})` },
-              { id: "movie", label: `Films (${counts.movie})` },
-              { id: "series", label: `Series (${counts.series})` },
+              { id: "all", label: t("search.all_count", { count: counts.all }) },
+              { id: "movie", label: t("search.films_count", { count: counts.movie }) },
+              { id: "series", label: t("search.series_count", { count: counts.series }) },
             ] as const
           ).map((f) => (
             <button
@@ -164,38 +166,48 @@ export const SearchPage: React.FC<Props> = ({
       )}
 
       {recent.length > 0 && state.results.length === 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 24 }}>
-          {recent.map((r) => (
-            <button
-              key={r}
-              className="tab-btn"
-              onClick={() => {
-                onChangeState({ ...state, query: r });
-                runSearch(r);
-              }}
-            >
-              {r}
-            </button>
-          ))}
+        <div style={{ marginBottom: 24 }}>
+          <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 8 }}>
+            {t("search.recent")}
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap" }}>
+            {recent.map((r) => (
+              <button
+                key={r}
+                className="badge-chip"
+                style={{ cursor: "pointer", marginRight: 8, marginBottom: 8 }}
+                onClick={() => {
+                  onChangeState({ ...state, query: r });
+                  runSearch(r);
+                }}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
-      {filtered.length === 0 && state.results.length > 0 ? (
-        <div style={{ color: "var(--text-muted)", padding: "24px 0" }}>
-          No {state.typeFilter === "movie" ? "films" : "series"} in these search results.
-        </div>
-      ) : (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 20 }}>
+      {filtered.length > 0 ? (
+        <div style={{ display: "flex", flexWrap: "wrap" }}>
           {filtered.map((item) => (
-            <PosterCard
-              key={item.id}
-              item={item}
-              hideRatings={hideRatings}
-              onOpen={onOpenDetails}
-              onPlay={onPlayNow}
-            />
+            <div key={item.id} style={{ marginRight: 20, marginBottom: 20 }}>
+              <PosterCard
+                item={item}
+                hideRatings={hideRatings}
+                onOpen={onOpenDetails}
+                onPlay={onPlayNow}
+              />
+            </div>
           ))}
         </div>
+      ) : (
+        !loading &&
+        state.query && (
+          <div style={{ color: "var(--text-muted)", paddingTop: 24 }}>
+            {t("search.empty", { query: state.query })}
+          </div>
+        )
       )}
     </div>
   );

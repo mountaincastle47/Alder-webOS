@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Play, Star } from "lucide-react";
+import { useI18n } from "../services/i18n";
 import type { MetaPreview } from "../services/types";
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOpen, onPlay }) => {
+  const { t, tGenre } = useI18n();
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
   const progressPct =
@@ -18,7 +20,10 @@ export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOp
       ? Math.min(100, Math.round((item._progress.timeOffset / item._progress.duration) * 100))
       : 0;
 
-  // Dismiss hover metadata popup immediately whenever the user scrolls any container
+  useEffect(() => {
+    setImgFailed(false);
+  }, [item.poster]);
+
   useEffect(() => {
     if (!hoverPos) return;
     const hide = () => setHoverPos(null);
@@ -29,6 +34,8 @@ export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOp
       window.removeEventListener("wheel", hide);
     };
   }, [hoverPos]);
+
+  const typeLabel = item.type === "series" ? t("common.series") : t("common.films");
 
   return (
     <div
@@ -64,8 +71,10 @@ export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOp
           <div style={{ padding: 14, fontSize: 13, color: "var(--text-muted)" }}>{item.name}</div>
         )}
         <button
+          type="button"
           className="poster-play-badge"
-          title="Press Play"
+          title={t("common.play")}
+          aria-label={t("common.play")}
           onClick={(e) => {
             e.stopPropagation();
             onPlay(item);
@@ -83,7 +92,7 @@ export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOp
       <div className="poster-sub">
         {item._progress?.season !== undefined && item._progress?.episode !== undefined
           ? `S${item._progress.season} · E${item._progress.episode}${progressPct > 0 ? ` · ${progressPct}%` : ""}`
-          : item.releaseInfo || item.year || item.type}
+          : item.releaseInfo || item.year || typeLabel}
         {!hideRatings && item.imdbRating ? ` · ★ ${item.imdbRating}` : ""}
       </div>
 
@@ -101,7 +110,7 @@ export const PosterCard: React.FC<Props> = React.memo(({ item, hideRatings, onOp
               )}
               {item.genres?.slice(0, 2).map((g) => (
                 <span key={g} className="badge-chip" style={{ marginRight: 6 }}>
-                  {g}
+                  {tGenre(g)}
                 </span>
               ))}
             </div>

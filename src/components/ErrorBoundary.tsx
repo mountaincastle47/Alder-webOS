@@ -1,4 +1,5 @@
 import React from "react";
+import { detectDefaultAppLang, formatMessage } from "../services/i18n";
 
 interface State {
   error: Error | null;
@@ -16,6 +17,7 @@ export class ErrorBoundary extends React.Component<
 
   render() {
     if (this.state.error) {
+      const lang = detectDefaultAppLang();
       return (
         <div
           style={{
@@ -32,10 +34,10 @@ export class ErrorBoundary extends React.Component<
           }}
         >
           <h1 style={{ fontFamily: "var(--font-serif)", fontSize: 38, margin: "0 0 10px" }}>
-            Something went wrong
+            {formatMessage(lang, "common.error_title")}
           </h1>
           <p style={{ color: "var(--text-muted)", maxWidth: 520, margin: "0 0 22px", fontSize: 14 }}>
-            {this.state.error.message || "Unexpected render error"}
+            {this.state.error.message || formatMessage(lang, "common.error_unexpected")}
           </p>
           <button
             className="btn-primary"
@@ -44,7 +46,7 @@ export class ErrorBoundary extends React.Component<
               window.location.reload();
             }}
           >
-            Reload Alder
+            {formatMessage(lang, "common.reload")}
           </button>
         </div>
       );

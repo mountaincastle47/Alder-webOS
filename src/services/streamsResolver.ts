@@ -172,8 +172,15 @@ export function evaluateWebosCodecSafety(
   audio: string,
   hdr: string,
   codec: string
-): { tier: number; bonus: number; warning?: string } {
+): {
+  tier: number;
+  bonus: number;
+  warning?: string;
+  warningCode?: "unsupported_audio" | "dv_only" | "both";
+} {
   const warnings: string[] = [];
+  let badAudio = false;
+  let badDv = false;
   let tier = 2; // safe
   let bonus = 0;
 
@@ -186,6 +193,7 @@ export function evaluateWebosCodecSafety(
   ) {
     tier = 0;
     bonus -= 600;
+    badAudio = true;
     warnings.push(`${audio} unsupported on webOS`);
   } else if (audio === "DD+" || audio === "DD 5.1" || audio === "AAC") {
     bonus += 180;
@@ -194,6 +202,7 @@ export function evaluateWebosCodecSafety(
   if (hdr === "Dolby Vision") {
     tier = Math.min(tier, 1);
     bonus -= 350;
+    badDv = true;
     warnings.push("Dolby Vision only");
   } else if (hdr === "HDR10" || hdr === "HDR10+") {
     bonus += 100;
@@ -205,10 +214,14 @@ export function evaluateWebosCodecSafety(
     bonus -= 80;
   }
 
+  const warningCode: "unsupported_audio" | "dv_only" | "both" | undefined =
+    badAudio && badDv ? "both" : badAudio ? "unsupported_audio" : badDv ? "dv_only" : undefined;
+
   return {
     tier,
     bonus,
     warning: warnings.length > 0 ? warnings.join(" · ") : undefined,
+    warningCode,
   };
 }
 
@@ -323,6 +336,7 @@ export function rankStreams(
         score: totalScore,
         isBestMatch: false,
         codecWarning: codecCheck.warning,
+        codecWarningCode: codecCheck.warningCode,
         headers,
       },
       epAcc,

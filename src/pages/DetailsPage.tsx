@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Bookmark, Check, ListFilter, Play, Search, Star, X } from "lucide-react";
 import { extractFilmGlow } from "../services/ambientGlow";
+import { useI18n } from "../services/i18n";
 import { fetchEnrichedMetadata, filterShownRatings } from "../services/metadata";
 import { fetchMeta, parseVideoId } from "../services/stremio";
 import type {
@@ -37,6 +38,8 @@ export const DetailsPage: React.FC<Props> = ({
   onShowSources,
   onBack,
 }) => {
+  const { lang, t } = useI18n();
+  const fmtRuntime = (rt?: string) => (rt && lang === "ko" ? rt.replace(/\s*min(?:utes?|s)?\b/gi, "분") : rt);
   const [detail, setDetail] = useState<MetaDetail>(preview);
   const [enriched, setEnriched] = useState<EnrichedMetadata | null>(null);
   const [glow, setGlow] = useState("rgba(107, 138, 255, 0.24)");
@@ -200,7 +203,7 @@ export const DetailsPage: React.FC<Props> = ({
           style={{ position: "absolute", top: 24, left: 56, zIndex: 5, padding: "8px 16px" }}
           onClick={onBack}
         >
-          <ArrowLeft size={16} /> Back
+          <ArrowLeft size={16} /> {t("common.back")}
         </button>
 
         <div className="hero-info" style={{ maxWidth: 680 }}>
@@ -212,7 +215,7 @@ export const DetailsPage: React.FC<Props> = ({
 
           <div className="hero-meta">
             {detail.releaseInfo && <span>{detail.releaseInfo}</span>}
-            {detail.runtime && <span>· {detail.runtime}</span>}
+            {detail.runtime && <span>· {fmtRuntime(detail.runtime)}</span>}
             {shownRatings.map((r) => (
               <span key={r.label} className="rating-pill">
                 <Star size={12} fill="#fbbf24" color="#fbbf24" /> {r.label} {r.value}
@@ -227,9 +230,9 @@ export const DetailsPage: React.FC<Props> = ({
               <Play size={16} fill="currentColor" />
               {progress
                 ? resumeSeason !== undefined && resumeEpisode !== undefined
-                  ? `Resume S${resumeSeason} · E${resumeEpisode} (${fmtShortTime(progress.timeOffset)})`
-                  : `Resume (${fmtShortTime(progress.timeOffset)})`
-                : "Play"}
+                  ? t("details.resume_ep", { s: resumeSeason, e: resumeEpisode, time: fmtShortTime(progress.timeOffset) })
+                  : t("details.resume_time", { time: fmtShortTime(progress.timeOffset) })
+                : t("common.play")}
             </button>
             <button
               className="btn-secondary"
@@ -243,11 +246,11 @@ export const DetailsPage: React.FC<Props> = ({
                 onShowSources(detail, targetEp?.id, epLabel);
               }}
             >
-              <ListFilter size={16} /> Choose Source
+              <ListFilter size={16} /> {t("details.choose_source")}
             </button>
             <button className="btn-secondary" onClick={() => onToggleLibrary(detail)}>
               {inLibrary ? <Check size={16} /> : <Bookmark size={16} />}
-              {inLibrary ? "In My Alder" : "Add to Library"}
+              {inLibrary ? t("details.in_library") : t("details.add_library")}
             </button>
             {onMarkWatched && detail.type === "movie" && (() => {
               const movieWatched = Boolean(watchedVideoIds?.has(detail.id));
@@ -257,7 +260,7 @@ export const DetailsPage: React.FC<Props> = ({
                   onClick={() => onMarkWatched(detail, [detail.id], !movieWatched)}
                 >
                   <Check size={16} />
-                  {movieWatched ? "Watched" : "Mark as Watched"}
+                  {movieWatched ? t("details.watched") : t("details.mark_watched")}
                 </button>
               );
             })()}
@@ -267,15 +270,15 @@ export const DetailsPage: React.FC<Props> = ({
 
       <div className="rails-container">
         {(enriched?.networks.length || enriched?.studios.length) ? (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <div style={{ display: "flex", flexWrap: "wrap" }}>
             {enriched.networks.map((n) => (
-              <span key={n} className="badge-chip">
-                Network: {n}
+              <span key={n} className="badge-chip" style={{ marginRight: 8, marginBottom: 6 }}>
+                {t("details.network", { name: n })}
               </span>
             ))}
             {enriched.studios.map((s) => (
-              <span key={s} className="badge-chip">
-                Studio: {s}
+              <span key={s} className="badge-chip" style={{ marginRight: 8, marginBottom: 6 }}>
+                {t("details.studio", { name: s })}
               </span>
             ))}
           </div>
@@ -284,10 +287,10 @@ export const DetailsPage: React.FC<Props> = ({
         {/* Episodes */}
         {seasons.length > 0 && (
           <div>
-            <div className="rail-header" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", flex: 1 }}>
-                <h2 className="rail-title">Episodes</h2>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <div className="rail-header" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", flex: 1 }}>
+                <h2 className="rail-title" style={{ marginRight: 16 }}>{t("details.episodes")}</h2>
+                <div style={{ display: "flex", flexWrap: "wrap" }}>
                   {seasons.map((s) => {
                     const isResumeSeason = resumeSeason === s;
                     const isSelected = selectedSeason === s && !episodeQuery.trim();
@@ -300,7 +303,8 @@ export const DetailsPage: React.FC<Props> = ({
                           fontSize: 12.5,
                           display: "inline-flex",
                           alignItems: "center",
-                          gap: 6,
+                          marginRight: 6,
+                          marginBottom: 6,
                           borderColor: isResumeSeason && !isSelected ? "rgba(243, 244, 247, 0.72)" : undefined,
                           color: isResumeSeason && !isSelected ? "#f3f4f7" : undefined,
                         }}
@@ -309,7 +313,7 @@ export const DetailsPage: React.FC<Props> = ({
                           setSelectedSeason(s);
                         }}
                       >
-                        <span>{s === 0 ? "Specials" : `Season ${s}`}</span>
+                        <span>{s === 0 ? t("details.specials") : t("details.season_n", { n: s })}</span>
                         {isResumeSeason && (
                           <span
                             style={{
@@ -321,7 +325,7 @@ export const DetailsPage: React.FC<Props> = ({
                               color: isSelected ? "#f3f4f7" : "#0b0c0f",
                             }}
                           >
-                            {resumeEpisode !== undefined ? `E${resumeEpisode}` : "Watching"}
+                            {resumeEpisode !== undefined ? `E${resumeEpisode}` : t("details.stopped_here")}
                           </span>
                         )}
                       </button>
@@ -337,8 +341,8 @@ export const DetailsPage: React.FC<Props> = ({
                       style={{ padding: "5px 12px", fontSize: 12 }}
                       onClick={() => onMarkWatched(detail, seasonIds, !allWatched)}
                     >
-                      <Check size={13} />
-                      {allWatched ? "Unmark Season" : `Mark Season ${selectedSeason} Watched`}
+                      <Check size={13} style={{ marginRight: 4 }} />
+                      {allWatched ? t("details.mark_season_unwatched") : t("details.mark_season_watched")}
                     </button>
                   );
                 })()}
@@ -352,7 +356,7 @@ export const DetailsPage: React.FC<Props> = ({
                 <input
                   className="input-field"
                   style={{ width: "100%", paddingLeft: 32, paddingRight: 28, paddingTop: 7, paddingBottom: 7, fontSize: 13 }}
-                  placeholder="Search episodes in this series…"
+                  placeholder={t("details.search_episodes")}
                   value={episodeQuery}
                   onChange={(e) => setEpisodeQuery(e.target.value)}
                 />
@@ -378,13 +382,13 @@ export const DetailsPage: React.FC<Props> = ({
               </div>
             </div>
 
-            {episodeQuery.trim() && (
+            {episodeQuery.trim() && displayedEpisodes.length === 0 && (
               <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginBottom: 12 }}>
-                {displayedEpisodes.length} matching episode{displayedEpisodes.length === 1 ? "" : "s"} across all seasons
+                {t("details.no_episodes_match", { query: episodeQuery })}
               </div>
             )}
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 14 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gridGap: 14 }}>
               {displayedEpisodes.map((ep) => {
                 const epSeason = ep.season ?? 1;
                 const epNum = ep.episode ?? ep.number ?? 1;
@@ -402,6 +406,9 @@ export const DetailsPage: React.FC<Props> = ({
                   <div
                     key={ep.id}
                     className="episode-card"
+                    role="button"
+                    tabIndex={0}
+                    data-focusable="true"
                     style={{
                       background: isCurrent ? "rgba(255, 255, 255, 0.08)" : "var(--bg-card)",
                       border: isCurrent
@@ -412,14 +419,19 @@ export const DetailsPage: React.FC<Props> = ({
                       cursor: "pointer",
                       display: "flex",
                       flexDirection: "column",
-                      gap: 8,
                       position: "relative",
                       overflow: "hidden",
                     }}
                     onClick={() => playTargetEpisode(ep)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        playTargetEpisode(ep);
+                      }
+                    }}
                   >
                     {ep.thumbnail && (
-                      <div style={{ position: "relative" }}>
+                      <div style={{ position: "relative", marginBottom: 8 }}>
                         <img
                           src={ep.thumbnail}
                           alt={ep.title || ep.name}
@@ -452,11 +464,11 @@ export const DetailsPage: React.FC<Props> = ({
                         )}
                       </div>
                     )}
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                      <span style={{ fontWeight: 600, fontSize: 14 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: ep.overview ? 8 : 0 }}>
+                      <span style={{ fontWeight: 600, fontSize: 14, marginRight: 8 }}>
                         {episodeQuery.trim() ? `S${epSeason} · ` : ""}E{epNum} · {ep.title || ep.name}
                       </span>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
                         {isCurrent && progress && (
                           <span
                             className="badge-chip"
@@ -464,9 +476,10 @@ export const DetailsPage: React.FC<Props> = ({
                               background: "#f3f4f7",
                               color: "#0b0c0f",
                               borderColor: "#f3f4f7",
+                              marginRight: 6,
                             }}
                           >
-                            Watching · {fmtShortTime(progress.timeOffset)}
+                            {t("details.stopped_here")} · {fmtShortTime(progress.timeOffset)}
                           </span>
                         )}
                         {onMarkWatched && (
@@ -476,14 +489,15 @@ export const DetailsPage: React.FC<Props> = ({
                               padding: "4px 9px",
                               fontSize: 11.5,
                               opacity: isWatched ? 1 : 0.85,
+                              marginRight: 6,
                             }}
-                            title={isWatched ? "Mark as unwatched" : "Mark as watched"}
+                            title={isWatched ? t("details.toast_unwatched") : t("details.mark_watched")}
                             onClick={(e) => {
                               e.stopPropagation();
                               onMarkWatched(detail, [ep.id], !isWatched);
                             }}
                           >
-                            <Check size={11} /> {isWatched ? "Watched" : "Mark"}
+                            <Check size={11} style={{ marginRight: 3 }} /> {isWatched ? t("details.watched") : t("common.save")}
                           </button>
                         )}
                         <button
@@ -494,7 +508,7 @@ export const DetailsPage: React.FC<Props> = ({
                             onShowSources(detail, ep.id, `S${epSeason} · E${epNum}`);
                           }}
                         >
-                          Sources
+                          {t("common.sources")}
                         </button>
                       </div>
                     </div>
@@ -514,7 +528,7 @@ export const DetailsPage: React.FC<Props> = ({
         {(enriched?.cast.length || detail.cast?.length) ? (
           <div>
             <h2 className="rail-title" style={{ marginBottom: 12 }}>
-              Cast &amp; Crew
+              {t("details.cast")}
             </h2>
             <div className="rail-scroll">
               {enriched?.cast.length

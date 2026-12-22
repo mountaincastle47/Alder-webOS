@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { PosterCard } from "../components/PosterCard";
+import { useI18n } from "../services/i18n";
 import type { MetaPreview } from "../services/types";
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export const LibraryPage: React.FC<Props> = ({ items, hideRatings, onOpenDetails, onPlayNow }) => {
+  const { t, tGenre } = useI18n();
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | "movie" | "series">("all");
   const [genreFilter, setGenreFilter] = useState<string>("All");
@@ -57,10 +59,10 @@ export const LibraryPage: React.FC<Props> = ({ items, hideRatings, onOpenDetails
 
   return (
     <div className="page-pad">
-      <h1 className="page-heading">My Alder</h1>
+      <h1 className="page-heading">{t("library.title")}</h1>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", marginBottom: 28 }}>
-        <div style={{ position: "relative", minWidth: 240 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", marginBottom: 28 }}>
+        <div style={{ position: "relative", minWidth: 240, marginRight: 12 }}>
           <Search
             size={15}
             style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", opacity: 0.55 }}
@@ -68,7 +70,7 @@ export const LibraryPage: React.FC<Props> = ({ items, hideRatings, onOpenDetails
           <input
             className="input-field"
             style={{ width: "100%", paddingLeft: 32, paddingRight: 28, fontSize: 13.5 }}
-            placeholder="Search My Alder…"
+            placeholder={t("library.placeholder")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -76,7 +78,7 @@ export const LibraryPage: React.FC<Props> = ({ items, hideRatings, onOpenDetails
             <button
               type="button"
               onClick={() => setQuery("")}
-              title="Clear search"
+              title={t("common.clear_search")}
               style={{
                 position: "absolute",
                 right: 8,
@@ -94,26 +96,27 @@ export const LibraryPage: React.FC<Props> = ({ items, hideRatings, onOpenDetails
           )}
         </div>
 
-        <div className="settings-tabs" style={{ marginBottom: 0 }}>
-          {(["all", "movie", "series"] as const).map((t) => (
+        <div className="settings-tabs" style={{ marginBottom: 0, marginRight: 12 }}>
+          {(["all", "movie", "series"] as const).map((tKey) => (
             <button
-              key={t}
-              className={`tab-btn ${typeFilter === t ? "active" : ""}`}
-              onClick={() => setTypeFilter(t)}
+              key={tKey}
+              className={`tab-btn ${typeFilter === tKey ? "active" : ""}`}
+              onClick={() => setTypeFilter(tKey)}
             >
-              {t === "all" ? "All" : t === "movie" ? "Films" : "Series"}
+              {tKey === "all" ? t("common.all") : tKey === "movie" ? t("common.films") : t("common.series")}
             </button>
           ))}
         </div>
 
         <select
           className="select-field"
+          style={{ marginRight: 12 }}
           value={genreFilter}
           onChange={(e) => setGenreFilter(e.target.value)}
         >
           {genres.map((g) => (
             <option key={g} value={g}>
-              Genre: {g}
+              {t("library.genre_prefix", { genre: g === "All" ? t("common.all") : tGenre(g) })}
             </option>
           ))}
         </select>
@@ -125,7 +128,7 @@ export const LibraryPage: React.FC<Props> = ({ items, hideRatings, onOpenDetails
         >
           {decades.map((d) => (
             <option key={d} value={d}>
-              Decade: {d}
+              {t("library.decade_prefix", { decade: d === "All" ? t("common.all") : d })}
             </option>
           ))}
         </select>
@@ -133,18 +136,19 @@ export const LibraryPage: React.FC<Props> = ({ items, hideRatings, onOpenDetails
 
       {filtered.length === 0 ? (
         <div style={{ color: "var(--text-muted)", padding: "40px 0" }}>
-          Nothing saved matching these filters yet.
+          {t("library.empty")}
         </div>
       ) : (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 20 }}>
+        <div style={{ display: "flex", flexWrap: "wrap" }}>
           {filtered.map((item) => (
-            <PosterCard
-              key={item.id}
-              item={item}
-              hideRatings={hideRatings}
-              onOpen={onOpenDetails}
-              onPlay={onPlayNow}
-            />
+            <div key={item.id} style={{ marginRight: 20, marginBottom: 20 }}>
+              <PosterCard
+                item={item}
+                hideRatings={hideRatings}
+                onOpen={onOpenDetails}
+                onPlay={onPlayNow}
+              />
+            </div>
           ))}
         </div>
       )}

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Lock, Pencil, Plus, QrCode, Shield, Sparkles, UserCheck } from "lucide-react";
+import { useI18n } from "../services/i18n";
 import { verifyMdblistApiKey, verifyTmdbApiKey } from "../services/metadata";
 import {
   createProfile,
@@ -24,6 +25,8 @@ export const ProfilePicker: React.FC<Props> = ({
   onSelect,
   onProfilesChanged,
 }) => {
+  const { lang, setLang, t } = useI18n();
+
   const [pinTarget, setPinTarget] = useState<Profile | null>(null);
   const [pinPurpose, setPinPurpose] = useState<"select" | "rename">("select");
   const [pinInput, setPinInput] = useState("");
@@ -43,12 +46,10 @@ export const ProfilePicker: React.FC<Props> = ({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // QR / Code Link state
   const [linkCode, setLinkCode] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [qrDataUrl, setQrDataUrl] = useState("");
 
-  // First-time setup wizard after creating first profile
   const [wizardProfile, setWizardProfile] = useState<Profile | null>(null);
   const [pref, setPref] = useState<StreamPreference>("best_picture");
   const [codecSafe, setCodecSafe] = useState(true);
@@ -80,7 +81,7 @@ export const ProfilePicker: React.FC<Props> = ({
               window.clearInterval(timer);
               const pinHash = pin.trim() ? await hashPin(pin.trim()) : undefined;
               const p = createProfile({
-                name: name || "Living Room",
+                name: name || (lang === "ko" ? "거실" : "Living Room"),
                 authKey,
                 color,
                 pinHash,
@@ -96,7 +97,7 @@ export const ProfilePicker: React.FC<Props> = ({
           }
         }, 2500);
       } catch (e: any) {
-        if (!cancelled) setError(e.message || "Could not start Stremio link");
+        if (!cancelled) setError(e.message || t("addons.load_error"));
       }
     })();
 
@@ -144,7 +145,7 @@ export const ProfilePicker: React.FC<Props> = ({
         onSelect(target);
       }
     } else {
-      setPinError("Incorrect PIN");
+      setPinError(t("profile.pin_wrong"));
     }
   };
 
@@ -172,7 +173,7 @@ export const ProfilePicker: React.FC<Props> = ({
       }
       const pinHash = pin.trim() ? await hashPin(pin.trim()) : undefined;
       const p = createProfile({
-        name: name || (authMode === "guest" ? "Guest" : "Alder"),
+        name: name || (authMode === "guest" ? (lang === "ko" ? "게스트" : "Guest") : "Alder"),
         authKey,
         email: userEmail,
         color,
@@ -183,7 +184,7 @@ export const ProfilePicker: React.FC<Props> = ({
       setAdding(false);
       setWizardProfile(p);
     } catch (err: any) {
-      setError(err.message || "Failed to create profile");
+      setError(err.message || t("common.error_unexpected"));
     } finally {
       setBusy(false);
     }
@@ -202,14 +203,14 @@ export const ProfilePicker: React.FC<Props> = ({
         if (trimmedTmdb) {
           const res = await verifyTmdbApiKey(trimmedTmdb);
           if (!res.ok) {
-            setTmdbError(res.error || "Invalid TMDB API key");
+            setTmdbError(res.error || t("common.invalid_key"));
             return;
           }
         }
         if (trimmedMdblist) {
           const res = await verifyMdblistApiKey(trimmedMdblist);
           if (!res.ok) {
-            setMdblistError(res.error || "Invalid MDBList API key");
+            setMdblistError(res.error || t("common.invalid_key"));
             return;
           }
         }
@@ -222,6 +223,10 @@ export const ProfilePicker: React.FC<Props> = ({
       ...wizardProfile,
       settings: {
         ...wizardProfile.settings,
+        appLanguage: lang,
+        metadataLanguage: lang === "ko" ? "ko-KR" : "en-US",
+        subLangs: lang === "ko" ? "kor,ko,eng,en" : wizardProfile.settings.subLangs,
+        audioLangs: lang === "ko" ? "kor,ko,eng,en,jpn,ja,und" : wizardProfile.settings.audioLangs,
         streamPreference: pref,
         webosCodecSafe: codecSafe,
         oledMode: oled,
@@ -236,29 +241,43 @@ export const ProfilePicker: React.FC<Props> = ({
     onSelect(updated);
   };
 
+  const langToggle = (
+    <div style={{ position: "fixed", top: 24, right: 32, zIndex: 50 }}>
+      <div className="lang-switcher">
+        <button type="button" className={lang === "ko" ? "active" : ""} onClick={() => setLang("ko")}>
+          한국어
+        </button>
+        <button type="button" className={lang === "en" ? "active" : ""} onClick={() => setLang("en")}>
+          English
+        </button>
+      </div>
+    </div>
+  );
+
   if (wizardProfile) {
     return (
       <div className="picker-screen">
+        {langToggle}
         <div className="modal-card" style={{ maxWidth: 620 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-            <Sparkles size={20} />
+          <div style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
+            <Sparkles size={20} style={{ marginRight: 10 }} />
             <span style={{ fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-muted)" }}>
-              First-Time Setup
+              {t("profile.wizard_badge")}
             </span>
           </div>
           <h2 className="page-heading" style={{ marginBottom: 6 }}>
-            Welcome, {wizardProfile.name}
+            {t("profile.wizard_welcome", { name: wizardProfile.name })}
           </h2>
           <p style={{ color: "var(--text-muted)", fontSize: 14, marginTop: 0 }}>
-            Tune how Alder picks CineBeam-compatible streams and enriches metadata.
+            {t("profile.wizard_desc")}
           </p>
 
           <div className="settings-section">
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>Stream Preference</div>
+                <div style={{ fontWeight: 600 }}>{t("settings.stream_pref_title")}</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                  Used when pressing Play (Alder picks the best match automatically)
+                  {t("settings.stream_pref_desc")}
                 </div>
               </div>
               <select
@@ -266,17 +285,17 @@ export const ProfilePicker: React.FC<Props> = ({
                 value={pref}
                 onChange={(e) => setPref(e.target.value as StreamPreference)}
               >
-                <option value="best_picture">Best picture (4K / HDR / Atmos)</option>
-                <option value="balanced">Balanced (1080p–4K, modest size)</option>
-                <option value="fast_start">Fast start (Compact & instant)</option>
+                <option value="best_picture">{t("profile.pref_best")}</option>
+                <option value="balanced">{t("profile.pref_balanced")}</option>
+                <option value="fast_start">{t("profile.pref_fast")}</option>
               </select>
             </div>
 
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>webOS Codec-Safe Stream Ranking</div>
+                <div style={{ fontWeight: 600 }}>{t("settings.codec_safe_title")}</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                  Prioritizes H.264/HEVC + AAC/AC-3/E-AC-3 + HDR10 on LG CineBeam Q (avoids DTS/TrueHD/DV-only)
+                  {t("settings.codec_safe_desc")}
                 </div>
               </div>
               <input
@@ -288,9 +307,9 @@ export const ProfilePicker: React.FC<Props> = ({
 
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>OLED Pure Black Theme</div>
+                <div style={{ fontWeight: 600 }}>{t("settings.oled_title")}</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                  True #000000 background for OLED monitors and TVs
+                  {t("settings.oled_desc")}
                 </div>
               </div>
               <input
@@ -302,9 +321,9 @@ export const ProfilePicker: React.FC<Props> = ({
 
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>TMDB API Key (Optional)</div>
+                <div style={{ fontWeight: 600 }}>{t("settings.tmdb_title")}</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                  Enables cast photos, studios, networks, and localized titles
+                  {t("settings.tmdb_desc")}
                 </div>
                 {tmdbError && (
                   <div style={{ fontSize: 12, color: "#f87171", marginTop: 4 }}>{tmdbError}</div>
@@ -312,7 +331,7 @@ export const ProfilePicker: React.FC<Props> = ({
               </div>
               <input
                 className="input-field"
-                placeholder="Optional TMDB v3 key"
+                placeholder={t("settings.tmdb_placeholder")}
                 value={tmdbKey}
                 onChange={(e) => {
                   setTmdbKey(e.target.value);
@@ -323,9 +342,9 @@ export const ProfilePicker: React.FC<Props> = ({
 
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>MDBList API Key (Optional)</div>
+                <div style={{ fontWeight: 600 }}>{t("settings.mdblist_title")}</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                  Enables Letterboxd, Trakt, and Rotten Tomatoes ratings
+                  {t("settings.mdblist_desc")}
                 </div>
                 {mdblistError && (
                   <div style={{ fontSize: 12, color: "#f87171", marginTop: 4 }}>{mdblistError}</div>
@@ -333,7 +352,7 @@ export const ProfilePicker: React.FC<Props> = ({
               </div>
               <input
                 className="input-field"
-                placeholder="Optional MDBList key"
+                placeholder={t("settings.mdblist_placeholder")}
                 value={mdblistKey}
                 onChange={(e) => {
                   setMdblistKey(e.target.value);
@@ -345,7 +364,7 @@ export const ProfilePicker: React.FC<Props> = ({
 
           <div style={{ display: "flex", justifyContent: "flex-end" }}>
             <button className="btn-primary" onClick={finishWizard} disabled={verifyingKeys}>
-              {verifyingKeys ? "Verifying keys…" : "Start Watching"}
+              {verifyingKeys ? t("profile.wizard_verifying") : t("profile.wizard_finish")}
             </button>
           </div>
         </div>
@@ -355,23 +374,24 @@ export const ProfilePicker: React.FC<Props> = ({
 
   return (
     <div className="picker-screen">
+      {langToggle}
       <div style={{ fontFamily: "var(--font-serif)", fontSize: 22, opacity: 0.7, marginBottom: 8 }}>
         Alder
       </div>
-      <h1 className="picker-title">Who&apos;s here tonight?</h1>
+      <h1 className="picker-title">{t("profile.heading")}</h1>
       <p style={{ color: "var(--text-muted)", margin: 0, fontSize: 14 }}>
-        Each profile has its own Stremio account, watch history, and playback preferences.
+        {t("profile.subtitle")}
       </p>
 
       <div className="profiles-grid">
         {profiles.map((p) => (
-          <div key={p.id} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+          <div key={p.id} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
             <button className="profile-tile" onClick={() => handleTileClick(p)}>
               <div className="profile-avatar-lg" style={{ background: p.color }}>
                 {p.name.slice(0, 1).toUpperCase()}
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 15, fontWeight: 500 }}>
-                {p.pinHash && <Lock size={13} opacity={0.7} />}
+              <div style={{ display: "flex", alignItems: "center", fontSize: 15, fontWeight: 500 }}>
+                {p.pinHash && <Lock size={13} opacity={0.7} style={{ marginRight: 6 }} />}
                 <span>{p.name}</span>
               </div>
             </button>
@@ -386,11 +406,11 @@ export const ProfilePicker: React.FC<Props> = ({
                 cursor: "pointer",
                 display: "inline-flex",
                 alignItems: "center",
-                gap: 4,
+                marginTop: 6,
               }}
-              title={`Rename ${p.name}`}
+              title={t("profile.rename")}
             >
-              <Pencil size={11} /> Rename
+              <Pencil size={11} style={{ marginRight: 4 }} /> {t("profile.rename_btn")}
             </button>
           </div>
         ))}
@@ -413,7 +433,7 @@ export const ProfilePicker: React.FC<Props> = ({
             >
               <Plus size={32} />
             </div>
-            <span style={{ fontSize: 15, color: "var(--text-muted)" }}>Add Profile</span>
+            <span style={{ fontSize: 15, color: "var(--text-muted)" }}>{t("profile.add")}</span>
           </button>
         )}
       </div>
@@ -421,24 +441,24 @@ export const ProfilePicker: React.FC<Props> = ({
       {renameTarget && (
         <div className="modal-backdrop" onClick={() => setRenameTarget(null)}>
           <form className="modal-card" style={{ maxWidth: 380 }} onClick={(e) => e.stopPropagation()} onSubmit={handleRenameSubmit}>
-            <h3 style={{ marginTop: 0, display: "flex", alignItems: "center", gap: 8 }}>
-              <Pencil size={17} /> Rename {renameTarget.name}
+            <h3 style={{ marginTop: 0, display: "flex", alignItems: "center" }}>
+              <Pencil size={17} style={{ marginRight: 8 }} /> {t("profile.rename")}
             </h3>
             <input
               className="input-field"
               autoFocus
               required
-              placeholder="New profile name"
+              placeholder={t("profile.name_placeholder")}
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
               style={{ width: "100%", marginBottom: 14 }}
             />
             <div className="btn-row" style={{ justifyContent: "flex-end" }}>
               <button type="button" className="btn-secondary" onClick={() => setRenameTarget(null)}>
-                Cancel
+                {t("common.cancel")}
               </button>
               <button type="submit" className="btn-primary">
-                Save Name
+                {t("common.save")}
               </button>
             </div>
           </form>
@@ -448,9 +468,12 @@ export const ProfilePicker: React.FC<Props> = ({
       {pinTarget && (
         <div className="modal-backdrop" onClick={() => setPinTarget(null)}>
           <form className="modal-card" style={{ maxWidth: 380 }} onClick={(e) => e.stopPropagation()} onSubmit={handlePinSubmit}>
-            <h3 style={{ marginTop: 0, display: "flex", alignItems: "center", gap: 8 }}>
-              <Shield size={18} /> Enter PIN for {pinTarget.name}
+            <h3 style={{ marginTop: 0, display: "flex", alignItems: "center" }}>
+              <Shield size={18} style={{ marginRight: 8 }} /> {t("profile.enter_pin")}
             </h3>
+            <p style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 0 }}>
+              {t("profile.pin_desc", { name: pinTarget.name })}
+            </p>
             <input
               className="input-field"
               type="password"
@@ -463,10 +486,10 @@ export const ProfilePicker: React.FC<Props> = ({
             {pinError && <div style={{ color: "#f87171", fontSize: 13, marginBottom: 10 }}>{pinError}</div>}
             <div className="btn-row" style={{ justifyContent: "flex-end" }}>
               <button type="button" className="btn-secondary" onClick={() => setPinTarget(null)}>
-                Cancel
+                {t("common.cancel")}
               </button>
               <button type="submit" className="btn-primary">
-                Unlock
+                {t("common.verify")}
               </button>
             </div>
           </form>
@@ -477,7 +500,7 @@ export const ProfilePicker: React.FC<Props> = ({
         <div className="modal-backdrop" onClick={() => setAdding(false)}>
           <div className="modal-card" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
             <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)", fontSize: 32, fontWeight: 400 }}>
-              Add Profile
+              {t("profile.create_title")}
             </h2>
 
             <div className="settings-tabs">
@@ -486,49 +509,55 @@ export const ProfilePicker: React.FC<Props> = ({
                 onClick={() => setAuthMode("qr")}
               >
                 <QrCode size={14} style={{ marginRight: 6, verticalAlign: "middle" }} />
-                Stremio Code / QR
+                {t("profile.tab_qr")}
               </button>
               <button
                 className={`tab-btn ${authMode === "email" ? "active" : ""}`}
                 onClick={() => setAuthMode("email")}
               >
-                Email &amp; Password
+                {t("profile.tab_password")}
               </button>
               <button
                 className={`tab-btn ${authMode === "guest" ? "active" : ""}`}
                 onClick={() => setAuthMode("guest")}
               >
                 <UserCheck size={14} style={{ marginRight: 6, verticalAlign: "middle" }} />
-                Local / Guest
+                {t("profile.tab_guest")}
               </button>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gridGap: 12, marginBottom: 14 }}>
               <div>
-                <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 4 }}>Profile Name</div>
+                <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 4 }}>
+                  {t("profile.name_label")}
+                </div>
                 <input
                   className="input-field"
                   style={{ width: "100%" }}
-                  placeholder="e.g. Living Room"
+                  placeholder={t("profile.name_placeholder")}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
               </div>
               <div>
-                <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 4 }}>Optional PIN</div>
+                <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 4 }}>
+                  {t("profile.pin_optional")}
+                </div>
                 <input
                   className="input-field"
                   style={{ width: "100%" }}
                   type="password"
-                  placeholder="Leave blank for no PIN"
+                  placeholder="0000"
                   value={pin}
                   onChange={(e) => setPin(e.target.value)}
                 />
               </div>
             </div>
 
-            <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 16 }}>
-              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Color:</span>
+            <div style={{ display: "flex", alignItems: "center", marginBottom: 16 }}>
+              <span style={{ fontSize: 12, color: "var(--text-muted)", marginRight: 8 }}>
+                {t("profile.color_label")}:
+              </span>
               {PROFILE_COLORS.map((c) => (
                 <button
                   key={c}
@@ -537,6 +566,7 @@ export const ProfilePicker: React.FC<Props> = ({
                   style={{
                     width: 24,
                     height: 24,
+                    marginRight: 8,
                     borderRadius: "50%",
                     background: c,
                     border: color === c ? "2px solid #fff" : "2px solid transparent",
@@ -544,70 +574,76 @@ export const ProfilePicker: React.FC<Props> = ({
                   }}
                 />
               ))}
-              <label style={{ marginLeft: "auto", fontSize: 12.5, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 6 }}>
+              <label style={{ marginLeft: "auto", fontSize: 12.5, color: "var(--text-muted)", display: "flex", alignItems: "center" }}>
                 <input
                   type="checkbox"
                   checked={shareStreams}
                   onChange={(e) => setShareStreams(e.target.checked)}
+                  style={{ marginRight: 6 }}
                 />
-                Share addons with family profiles
+                {t("profile.share_addons")}
               </label>
             </div>
 
             {authMode === "qr" ? (
-              <div style={{ display: "flex", gap: 20, alignItems: "center", background: "rgba(255,255,255,0.04)", padding: 16, borderRadius: 14 }}>
+              <div style={{ display: "flex", alignItems: "center", background: "rgba(255,255,255,0.04)", padding: 16, borderRadius: 14 }}>
                 {qrDataUrl && (
                   <img
                     src={qrDataUrl}
                     alt="Stremio QR"
-                    style={{ width: 140, height: 140, borderRadius: 10, background: "#fff" }}
+                    style={{ width: 140, height: 140, borderRadius: 10, background: "#fff", marginRight: 20 }}
                   />
                 )}
                 <div>
                   <div style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 6 }}>
-                    Scan with your phone or open{" "}
+                    {t("profile.qr_desc")}{" "}
                     <a href={linkUrl} target="_blank" rel="noreferrer" style={{ color: "var(--accent-blue)" }}>
                       link.stremio.com
-                    </a>{" "}
-                    and enter:
+                    </a>
                   </div>
                   <div style={{ fontSize: 28, fontWeight: 700, letterSpacing: "0.14em", marginBottom: 8 }}>
                     {linkCode || "······"}
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
-                    Waiting for approval… Alder never sees your password.
+                    {t("profile.qr_waiting")}
                   </div>
                 </div>
               </div>
             ) : (
               <form onSubmit={handleCreateManual}>
                 {authMode === "email" && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
+                  <div style={{ display: "flex", flexDirection: "column", marginBottom: 14 }}>
                     <input
                       className="input-field"
                       type="email"
                       required
-                      placeholder="Stremio Email"
+                      placeholder={t("profile.email_placeholder")}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
+                      style={{ marginBottom: 10 }}
                     />
                     <input
                       className="input-field"
                       type="password"
                       required
-                      placeholder="Stremio Password"
+                      placeholder={t("profile.password_placeholder")}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                     />
                   </div>
                 )}
+                {authMode === "guest" && (
+                  <p style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 0, marginBottom: 14 }}>
+                    {t("profile.guest_desc")}
+                  </p>
+                )}
                 {error && <div style={{ color: "#f87171", fontSize: 13, marginBottom: 10 }}>{error}</div>}
                 <div className="btn-row" style={{ justifyContent: "flex-end" }}>
                   <button type="button" className="btn-secondary" onClick={() => setAdding(false)}>
-                    Cancel
+                    {t("common.cancel")}
                   </button>
                   <button type="submit" className="btn-primary" disabled={busy}>
-                    {busy ? "Signing in…" : authMode === "guest" ? "Continue as Guest" : "Sign In"}
+                    {busy ? t("profile.connecting") : t("profile.connect")}
                   </button>
                 </div>
               </form>

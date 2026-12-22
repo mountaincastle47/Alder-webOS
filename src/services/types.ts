@@ -4,6 +4,7 @@ export type AutoSkipMode = "verified_only" | "verified_and_auto";
 export type RatingsDisplay = "off" | "imdb" | "letterboxd" | "both" | "all";
 
 export interface ProfileSettings {
+  appLanguage?: "ko" | "en";
   streamPreference: StreamPreference;
   streamSortOrder?: StreamSortOrder;
   autoPlayBest: boolean;
@@ -170,6 +171,7 @@ export interface RankedStream {
   score: number;
   isBestMatch: boolean;
   codecWarning?: string;
+  codecWarningCode?: "unsupported_audio" | "dv_only" | "both";
   headers: string[];
 }
 
