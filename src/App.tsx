@@ -1,0 +1,1267 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { NavRail, type NavTab } from "./components/NavRail";
+import { PlayerOverlay, type EmbeddedTrackInfo } from "./components/PlayerOverlay";
+import { ProfilePicker } from "./components/ProfilePicker";
+import { SourcesModal } from "./components/SourcesModal";
+import { AddonsPage } from "./pages/AddonsPage";
+import { DetailsPage } from "./pages/DetailsPage";
+import { DiscoverPage } from "./pages/DiscoverPage";
+import { HomePage, type CatalogRail } from "./pages/HomePage";
+import { LibraryPage } from "./pages/LibraryPage";
+import { SearchPage, type SearchState } from "./pages/SearchPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { nativeFetchBytes } from "./services/http";
+import { parseLangPrefs } from "./services/languages";
+import { fetchAnimeAiringSeason, fetchAnimeScheduleToday } from "./services/metadata";
+import {
+  getActiveProfileId,
+  getTitleSubLang,
+  getWatchedVideoIds,
+  loadProfiles,
+  setActiveProfileId,
+  setTitleSubLang,
+  setWatchedVideoIds,
+  updateProfile,
+} from "./services/profiles";
+import {
+  buildStremioLibraryPutItem,
+  computeSafeResumeSecs,
+  DEFAULT_CINEMETA_ADDON,
+  fetchAddonManifest,
+  fetchCatalog,
+  fetchMeta,
+  fetchStreams,
+  fetchSubtitles,
+  findNextEpisode,
+  getAddons,
+  getLibrary,
+  groupSubtitlesByLanguage,
+  isNextEpisodePendingRaw,
+  normalizeLibraryTimeSec,
+  parseVideoId,
+  pickAutoSubtitleGroup,
+  pickBestReferenceSubtitle,
+  rankSubtitleCandidates,
+  saveLibraryItem,
+} from "./services/stremio";
+import {
+  FAILOVER_MAX_TRIES,
+  rankStreams,
+} from "./services/streamsResolver";
+import {
+  computeSubtitleOffset,
+  decodeSubtitleBytes,
+  parseSubtitleText,
+  type SubtitleCue,
+} from "./services/subtitleSync";
+import {
+  autoOutroWindowMs,
+  fetchIntroDbSegments,
+  mergeTimelineMarkers,
+  shouldAutoSkipOutro,
+} from "./services/timelineMarkers";
+import { installGlobalTvNav } from "./services/tvNav";
+import type {
+  AddonSubtitle,
+  MetaPreview,
+  Profile,
+  ProfileSettings,
+  RankedStream,
+  StremioAddon,
+  TimelineMarker,
+} from "./services/types";
+
+interface PlaybackSession {
+  item: MetaPreview;
+  videoId: string;
+  title: string;
+  subtitle?: string;
+  streams: RankedStream[];
+  currentIdx: number;
+  attempts: number;
+  startSecs: number;
+  isBinge?: boolean;
+}
+
+export const App: React.FC = () => {
+  const [profiles, setProfiles] = useState<Profile[]>(() => loadProfiles());
+  const [activeProfile, setActiveProfile] = useState<Profile | null>(() => {
+    const list = loadProfiles();
+    const savedId = getActiveProfileId();
+    return list.find((p) => p.id === savedId) ?? (list.length === 1 && !list[0].pinHash ? list[0] : null);
+  });
+
+  const [tab, setTab] = useState<NavTab>("home");
+  const [selectedItem, setSelectedItem] = useState<MetaPreview | null>(null);
+  const [addons, setAddons] = useState<StremioAddon[]>([DEFAULT_CINEMETA_ADDON]);
+  const [rails, setRails] = useState<CatalogRail[]>([]);
+  const [animeRails, setAnimeRails] = useState<CatalogRail[]>([]);
+  const [libraryItems, setLibraryItems] = useState<MetaPreview[]>([]);
+  const [continueWatching, setContinueWatching] = useState<MetaPreview[]>([]);
+  const [loadingCatalogs, setLoadingCatalogs] = useState(false);
+  const [searchState, setSearchState] = useState<SearchState>({
+    query: "",
+    results: [],
+    typeFilter: "all",
+  });
+
+  const [sourcesModal, setSourcesModal] = useState<{
+    item: MetaPreview;
+    videoId: string;
+    label?: string;
+    streams: RankedStream[];
+    loading: boolean;
+  } | null>(null);
+
+  const [session, setSession] = useState<PlaybackSession | null>(null);
+  const [timePos, setTimePos] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [bufferedEnd, setBufferedEnd] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [buffering, setBuffering] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [watchedTick, setWatchedTick] = useState(0);
+
+  const [addonSubtitles, setAddonSubtitles] = useState<AddonSubtitle[]>([]);
+  const [addonSubsLoading, setAddonSubsLoading] = useState(false);
+  const [activeSubCues, setActiveSubCues] = useState<SubtitleCue[]>([]);
+  const [activeSubLang, setActiveSubLang] = useState<string | null>(null);
+  const [activeSubLabel, setActiveSubLabel] = useState<string | undefined>(undefined);
+  const [subDelaySec, setSubDelaySec] = useState(0);
+  const [subAutoSyncStatus, setSubAutoSyncStatus] = useState("");
+  const [embeddedAudioTracks, setEmbeddedAudioTracks] = useState<EmbeddedTrackInfo[]>([]);
+  const [embeddedTextTracks, setEmbeddedTextTracks] = useState<EmbeddedTrackInfo[]>([]);
+
+  const [markers, setMarkers] = useState<TimelineMarker[]>([]);
+  const [notifySkipText, setNotifySkipText] = useState("");
+  const [failoverBanner, setFailoverBanner] = useState<string | null>(null);
+  const [nextEpPreview, setNextEpPreview] = useState<{ videoId: string; label: string } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const sessionRef = useRef<PlaybackSession | null>(null);
+  const toastTimerRef = useRef<number | undefined>(undefined);
+  const progressSavedAtRef = useRef(0);
+  const eofHandledRef = useRef(false);
+  const outroAutoSkippedRef = useRef(false);
+  const introAutoSkippedRef = useRef<Set<number>>(new Set());
+  const startSeekAppliedRef = useRef(false);
+  const bufferTimestampsRef = useRef<number[]>([]);
+  const activeSubAutoSyncedRef = useRef(false);
+  const rawLibraryMapRef = useRef<Map<string, any>>(new Map());
+  const activeMarkerRef = useRef<TimelineMarker | null>(null);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+
+  useEffect(() => {
+    document.body.classList.toggle("oled-mode", Boolean(activeProfile?.settings.oledMode));
+  }, [activeProfile?.settings.oledMode]);
+
+  useEffect(() => {
+    setSearchState({ query: "", results: [], typeFilter: "all" });
+  }, [activeProfile?.id]);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  // Global TV D-pad & LG Back button handling
+  useEffect(() => {
+    return installGlobalTvNav(() => {
+      if (sessionRef.current) return false; // PlayerOverlay handles Back
+      if (sourcesModal) {
+        setSourcesModal(null);
+        return true;
+      }
+      if (selectedItem) {
+        setSelectedItem(null);
+        return true;
+      }
+      if (tab !== "home") {
+        setTab("home");
+        return true;
+      }
+      if (window.webOS && typeof window.webOS.platformBack === "function") {
+        window.webOS.platformBack();
+        return true;
+      }
+      return false;
+    });
+  }, [sourcesModal, selectedItem, tab]);
+
+  // Load library, continue watching, addons, catalogs, and anime schedule
+  useEffect(() => {
+    if (!activeProfile) return;
+    let cancelled = false;
+    setLoadingCatalogs(true);
+
+    const loadLibraryTask = (async () => {
+      try {
+        if (activeProfile.authKey) {
+          const libRaw = await getLibrary(activeProfile.authKey);
+          if (cancelled) return;
+          const rawMap = new Map<string, any>();
+          for (const x of libRaw) {
+            if (x && x._id) rawMap.set(x._id, x);
+          }
+          rawLibraryMapRef.current = rawMap;
+
+          const toPreview = (x: any): MetaPreview => {
+            const parsed = parseVideoId(x.state?.video_id);
+            const rawOffset = Number(x.state?.timeOffset || 0);
+            const rawDur = Number(x.state?.duration || 0);
+            const { timeOffsetSec, durationSec } = normalizeLibraryTimeSec(rawOffset, rawDur);
+            const pendingNext = isNextEpisodePendingRaw(x);
+            return {
+              id: x._id,
+              type: x.type || "movie",
+              name: x.name,
+              poster: x.poster,
+              background: x.background,
+              releaseInfo: x.year ? String(x.year) : undefined,
+              _progress: pendingNext
+                ? {
+                    timeOffset: 0,
+                    duration: durationSec,
+                    videoId: x.state?.video_id,
+                    season: parsed.season,
+                    episode: parsed.episode,
+                    nextEpisodePending: true,
+                  }
+                : timeOffsetSec >= 5 && durationSec > 0
+                ? {
+                    timeOffset: timeOffsetSec,
+                    duration: durationSec,
+                    videoId: x.state?.video_id,
+                    season: parsed.season,
+                    episode: parsed.episode,
+                  }
+                : undefined,
+            };
+          };
+
+          const myLibrary = libRaw.filter((x) => !x.removed && x._id && x.name).map(toPreview);
+          const cwList = libRaw
+            .filter((x) => x.type !== "other" && (!x.removed || x.temp) && x._id && x.name)
+            .sort((a, b) =>
+              String(b.state?.lastWatched || "").localeCompare(String(a.state?.lastWatched || ""))
+            )
+            .map(toPreview)
+            .filter(
+              (m) =>
+                m._progress &&
+                (m._progress.nextEpisodePending ||
+                  (m._progress.duration > 0 && m._progress.timeOffset / m._progress.duration < 0.9))
+            );
+
+          if (!cancelled) {
+            setLibraryItems(myLibrary);
+            setContinueWatching(cwList);
+          }
+        } else {
+          const rawGuest = localStorage.getItem(`alder_guest_lib_${activeProfile.id}`);
+          const guestItems: MetaPreview[] = rawGuest ? JSON.parse(rawGuest) : [];
+          if (!cancelled) {
+            setLibraryItems(guestItems);
+            setContinueWatching(
+              guestItems.filter((m) => m._progress && m._progress.timeOffset / m._progress.duration < 0.92)
+            );
+          }
+        }
+      } catch {
+        // ignore startup library error
+      }
+    })();
+
+    const loadCatalogsTask = (async () => {
+      try {
+        const otherSharers = profiles.filter(
+          (p) => p.id !== activeProfile.id && p.shareStreams && p.authKey
+        );
+        const [primaryAddons, sharedResults] = await Promise.all([
+          getAddons(activeProfile.authKey),
+          Promise.allSettled(otherSharers.map((sharer) => getAddons(sharer.authKey))),
+        ]);
+
+        let userAddons = primaryAddons.length > 0 ? [...primaryAddons] : [DEFAULT_CINEMETA_ADDON];
+        for (const res of sharedResults) {
+          if (res.status !== "fulfilled") continue;
+          for (const a of res.value) {
+            if (!a.flags?.official && !userAddons.some((u) => u.transportUrl === a.transportUrl)) {
+              userAddons.push(a);
+            }
+          }
+        }
+        if (cancelled) return;
+        setAddons(userAddons);
+
+        const catTargets = userAddons
+          .flatMap((addon) =>
+            (addon.manifest.catalogs || [])
+              .filter((c) => !c.extra?.some((e) => e.isRequired))
+              .map((c) => ({ addon, c }))
+          )
+          .slice(0, 6);
+
+        const loadedRails = await Promise.all(
+          catTargets.map(async ({ addon, c }) => {
+            try {
+              const items = await fetchCatalog(addon, c.type, c.id);
+              return {
+                title: c.name || `${addon.manifest.name} · ${c.type}`,
+                items: items.slice(0, 24),
+              };
+            } catch {
+              return { title: c.name || addon.manifest.name, items: [] };
+            }
+          })
+        );
+        if (!cancelled) {
+          setRails(loadedRails.filter((r) => r.items.length > 0));
+        }
+      } catch {
+        // ignore
+      } finally {
+        if (!cancelled) setLoadingCatalogs(false);
+      }
+    })();
+
+    const loadAnimeTask = (async () => {
+      try {
+        const [sched, season] = await Promise.all([
+          fetchAnimeScheduleToday(),
+          fetchAnimeAiringSeason(),
+        ]);
+        if (!cancelled) {
+          const nextAnimeRails: CatalogRail[] = [];
+          if (sched.length > 0) nextAnimeRails.push({ title: "Airing Today", items: sched });
+          if (season.length > 0) nextAnimeRails.push({ title: "Popular Airing This Season", items: season });
+          setAnimeRails(nextAnimeRails);
+        }
+      } catch {
+        // ignore
+      }
+    })();
+
+    void Promise.allSettled([loadLibraryTask, loadCatalogsTask, loadAnimeTask]);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProfile?.id]);
+
+  const handleUpdateSettings = useCallback(
+    (patch: Partial<ProfileSettings>) => {
+      if (!activeProfile) return;
+      const updated: Profile = {
+        ...activeProfile,
+        settings: { ...activeProfile.settings, ...patch },
+      };
+      setActiveProfile(updated);
+      updateProfile(updated);
+      setProfiles(loadProfiles());
+    },
+    [activeProfile]
+  );
+
+  const handleUpdateProfile = useCallback((next: Profile) => {
+    setActiveProfile(next);
+    updateProfile(next);
+    setProfiles(loadProfiles());
+  }, []);
+
+  const persistProgress = useCallback(
+    async (sess: PlaybackSession, offsetSec: number, durSec: number, markNextPending = false) => {
+      if (!activeProfile) return;
+      if (durSec <= 0) return;
+
+      const safeOffset = Math.max(0, Math.min(durSec, offsetSec));
+      if (activeProfile.authKey) {
+        try {
+          const putItem = buildStremioLibraryPutItem(rawLibraryMapRef.current.get(sess.item.id), {
+            id: sess.item.id,
+            type: sess.item.type,
+            name: sess.item.name,
+            poster: sess.item.poster,
+            background: sess.item.background,
+            videoId: sess.videoId,
+            timeOffsetSec: safeOffset,
+            durationSec: durSec,
+            nextEpisodePending: markNextPending,
+          });
+          rawLibraryMapRef.current.set(sess.item.id, putItem);
+          await saveLibraryItem(activeProfile.authKey, putItem);
+        } catch {
+          // ignore network hiccup
+        }
+      }
+
+      const parsed = parseVideoId(sess.videoId);
+      const updatedPreview: MetaPreview = {
+        ...sess.item,
+        _progress: markNextPending
+          ? { timeOffset: 0, duration: durSec, videoId: sess.videoId, season: parsed.season, episode: parsed.episode, nextEpisodePending: true }
+          : { timeOffset: safeOffset, duration: durSec, videoId: sess.videoId, season: parsed.season, episode: parsed.episode },
+      };
+
+      setContinueWatching((prev) => {
+        const rest = prev.filter((x) => x.id !== sess.item.id);
+        if (!markNextPending && safeOffset / durSec >= 0.9 && sess.item.type === "movie") {
+          return rest;
+        }
+        return [updatedPreview, ...rest];
+      });
+    },
+    [activeProfile]
+  );
+
+  const refreshEmbeddedTracks = useCallback(() => {
+    const vid = videoRef.current as any;
+    if (!vid) return;
+
+    const aTracks: EmbeddedTrackInfo[] = [];
+    if (vid.audioTracks && vid.audioTracks.length > 0) {
+      for (let i = 0; i < vid.audioTracks.length; i++) {
+        const tr = vid.audioTracks[i];
+        aTracks.push({
+          id: i,
+          label: tr.label || tr.language || `Track ${i + 1}`,
+          lang: tr.language || "",
+          selected: Boolean(tr.enabled),
+        });
+      }
+    }
+    setEmbeddedAudioTracks(aTracks);
+
+    const tTracks: EmbeddedTrackInfo[] = [];
+    if (vid.textTracks && vid.textTracks.length > 0) {
+      for (let i = 0; i < vid.textTracks.length; i++) {
+        const tr = vid.textTracks[i];
+        tTracks.push({
+          id: i,
+          label: tr.label || tr.language || `Sub ${i + 1}`,
+          lang: tr.language || "",
+          selected: tr.mode === "showing",
+        });
+      }
+    }
+    setEmbeddedTextTracks(tTracks);
+  }, []);
+
+  const runAutoSyncAgainstRef = useCallback(
+    async (targetCues: SubtitleCue[], targetSub: AddonSubtitle | null, allSubs: AddonSubtitle[]) => {
+      if (!activeProfile || activeProfile.settings.autoSyncSubs === false) return;
+      if (targetCues.length < 8) return;
+
+      const curRelease = sessionRef.current?.streams[sessionRef.current.currentIdx]?.release || "";
+      const refSub = pickBestReferenceSubtitle(allSubs, targetSub?.url || "", {
+        releaseText: curRelease,
+        videoId: sessionRef.current?.videoId,
+      });
+      if (!refSub || (targetSub && refSub.url === targetSub.url)) {
+        setSubAutoSyncStatus("");
+        return;
+      }
+
+      setSubAutoSyncStatus("Syncing…");
+      try {
+        const refRes = await nativeFetchBytes(refSub.url, { timeoutMs: 8000 });
+        if (refRes.status < 200 || refRes.status >= 300) {
+          setSubAutoSyncStatus("");
+          return;
+        }
+        const refCues = parseSubtitleText(decodeSubtitleBytes(refRes.bytes));
+        const res = computeSubtitleOffset(targetCues, refCues);
+        if (res.applied) {
+          setSubDelaySec(res.offsetSec);
+          setSubAutoSyncStatus(`Synced ${res.offsetSec >= 0 ? "+" : ""}${res.offsetSec.toFixed(1)}s`);
+        } else {
+          setSubAutoSyncStatus("");
+        }
+      } catch {
+        setSubAutoSyncStatus("");
+      }
+    },
+    [activeProfile]
+  );
+
+  const loadAddonSubtitle = useCallback(
+    async (sub: AddonSubtitle, allSubs?: AddonSubtitle[], persistLang = true) => {
+      try {
+        setSubAutoSyncStatus("Loading sub…");
+        const res = await nativeFetchBytes(sub.url, { timeoutMs: 10000 });
+        if (res.status < 200 || res.status >= 300) {
+          showToast("Failed to download subtitle");
+          setSubAutoSyncStatus("");
+          return;
+        }
+        const text = decodeSubtitleBytes(res.bytes);
+        const cues = parseSubtitleText(text);
+        if (cues.length === 0) {
+          showToast("Subtitle file had no readable lines");
+          setSubAutoSyncStatus("");
+          return;
+        }
+
+        // Turn off native embedded text tracks when showing custom overlay
+        const vid = videoRef.current;
+        if (vid && vid.textTracks) {
+          for (let i = 0; i < vid.textTracks.length; i++) {
+            vid.textTracks[i].mode = "disabled";
+          }
+        }
+        setActiveSubCues(cues);
+        setActiveSubLang(sub.lang);
+        setActiveSubLabel(sub.label || sub.addonName);
+        setSubDelaySec(0);
+        refreshEmbeddedTracks();
+
+        if (persistLang && activeProfile && sessionRef.current) {
+          setTitleSubLang(activeProfile.id, sessionRef.current.item.id, sub.lang);
+        }
+
+        const pool = allSubs || addonSubtitles;
+        if (!activeSubAutoSyncedRef.current && pool.length > 0) {
+          activeSubAutoSyncedRef.current = true;
+          void runAutoSyncAgainstRef(cues, sub, pool);
+        } else {
+          setSubAutoSyncStatus("");
+        }
+      } catch {
+        showToast("Subtitle download error");
+        setSubAutoSyncStatus("");
+      }
+    },
+    [activeProfile, addonSubtitles, refreshEmbeddedTracks, runAutoSyncAgainstRef, showToast]
+  );
+
+  const startPlayback = useCallback(
+    async (
+      item: MetaPreview,
+      videoId: string,
+      streams: RankedStream[],
+      startIdx: number,
+      startSecs = 0,
+      subtitle?: string,
+      isBinge = false
+    ) => {
+      if (!activeProfile || streams.length === 0) {
+        showToast("No playable streams found");
+        return;
+      }
+
+      const safeStart = computeSafeResumeSecs(
+        startSecs > 0
+          ? { timeOffset: startSecs, duration: item._progress?.duration || 0, videoId }
+          : item._progress,
+        videoId
+      );
+      const sess: PlaybackSession = {
+        item,
+        videoId,
+        title: item.name,
+        subtitle,
+        streams,
+        currentIdx: startIdx,
+        attempts: 1,
+        startSecs: safeStart,
+        isBinge,
+      };
+      setSession(sess);
+      sessionRef.current = sess;
+      setTimePos(safeStart);
+      setDuration(0);
+      setBufferedEnd(0);
+      setPaused(false);
+      setBuffering(true);
+      setPlaybackError(null);
+      setFailoverBanner(null);
+      setAddonSubtitles([]);
+      setActiveSubCues([]);
+      setActiveSubLang(null);
+      setActiveSubLabel(undefined);
+      setSubDelaySec(0);
+      setSubAutoSyncStatus("");
+      setMarkers([]);
+      setNotifySkipText("");
+      setNextEpPreview(null);
+      eofHandledRef.current = false;
+      outroAutoSkippedRef.current = false;
+      introAutoSkippedRef.current = new Set();
+      startSeekAppliedRef.current = false;
+      bufferTimestampsRef.current = [];
+      activeSubAutoSyncedRef.current = false;
+
+      // Load IntroDB markers & next episode in parallel
+      const parsed = parseVideoId(videoId);
+      fetchIntroDbSegments(item.id, parsed.season, parsed.episode)
+        .then((res) => {
+          setMarkers(mergeTimelineMarkers([], res.segments, res.outroAtMs, 0));
+        })
+        .catch(() => {});
+
+      if (item.type === "series") {
+        fetchMeta(addons, item.type, item.id)
+          .then((meta) => {
+            if (!meta || !meta.videos) return;
+            const next = findNextEpisode(meta.videos, videoId);
+            if (next) {
+              const pNext = parseVideoId(next.id);
+              const lbl = pNext.season && pNext.episode
+                ? `S${pNext.season} E${pNext.episode}${next.title ? ` · ${next.title}` : ""}`
+                : next.title || "Next Episode";
+              setNextEpPreview({ videoId: next.id, label: lbl });
+            }
+          })
+          .catch(() => {});
+      }
+
+      // Fetch subtitles across installed addons + OpenSubtitles v3 fallback
+      setAddonSubsLoading(true);
+      const preferredCsv = activeProfile.settings.subLangs;
+      const remembered = getTitleSubLang(activeProfile.id, item.id);
+      const preferredCodes = remembered && remembered !== "off"
+        ? [remembered, ...parseLangPrefs(preferredCsv)].join(",")
+        : preferredCsv;
+
+      fetchSubtitles(addons, item.type, videoId, {
+        preferredLangs: preferredCodes,
+        filename: streams[startIdx]?.raw?.behaviorHints?.filename,
+      })
+        .then((subs) => {
+          setAddonSubsLoading(false);
+          setAddonSubtitles(subs);
+          if (remembered === "off") return;
+          if (subs.length === 0) return;
+
+          const groups = groupSubtitlesByLanguage(subs, preferredCodes);
+          const autoGroup = pickAutoSubtitleGroup({
+            langGroups: groups,
+            preferredLangs: preferredCodes,
+            rememberedSubLang: remembered || undefined,
+          });
+          if (autoGroup) {
+            const ranked = rankSubtitleCandidates(autoGroup.candidates, {
+              releaseText: streams[startIdx]?.release || "",
+              videoId,
+            });
+            if (ranked[0]) {
+              void loadAddonSubtitle(ranked[0], subs, false);
+            }
+          }
+        })
+        .catch(() => {
+          setAddonSubsLoading(false);
+        });
+    },
+    [activeProfile, addons, loadAddonSubtitle, showToast]
+  );
+
+  const handlePlayNextEpisode = useCallback(async () => {
+    const sess = sessionRef.current;
+    if (!sess || !activeProfile || !nextEpPreview) return;
+    setFailoverBanner(`Loading ${nextEpPreview.label}…`);
+    try {
+      const raw = await fetchStreams(addons, sess.item.type, nextEpPreview.videoId);
+      const ranked = rankStreams(raw, activeProfile.settings.streamPreference, activeProfile.settings.streamingServerUrl, {
+        disableP2P: activeProfile.settings.disableP2P !== false,
+        webosCodecSafe: activeProfile.settings.webosCodecSafe !== false,
+        sortOrder: activeProfile.settings.streamSortOrder,
+        videoId: nextEpPreview.videoId,
+        titleName: sess.item.name,
+      });
+      if (ranked.length === 0) {
+        showToast("No playable streams for next episode");
+        setFailoverBanner(null);
+        return;
+      }
+      void startPlayback(sess.item, nextEpPreview.videoId, ranked, 0, 0, nextEpPreview.label, true);
+    } catch {
+      showToast("Failed to load next episode");
+      setFailoverBanner(null);
+    }
+  }, [activeProfile, addons, nextEpPreview, showToast, startPlayback]);
+
+  const handleSwitchStream = useCallback(
+    (idx: number, reason?: string) => {
+      const sess = sessionRef.current;
+      if (!sess || idx < 0 || idx >= sess.streams.length) return;
+      const curT = videoRef.current?.currentTime || timePos;
+      const nextSess: PlaybackSession = {
+        ...sess,
+        currentIdx: idx,
+        attempts: sess.attempts + 1,
+        startSecs: curT > 5 ? curT : 0,
+      };
+      setSession(nextSess);
+      sessionRef.current = nextSess;
+      setPlaybackError(null);
+      setBuffering(true);
+      startSeekAppliedRef.current = false;
+      bufferTimestampsRef.current = [];
+      if (reason) {
+        setFailoverBanner(reason);
+        window.setTimeout(() => setFailoverBanner(null), 4000);
+      }
+    },
+    [timePos]
+  );
+
+  const handleSwitchNextStream = useCallback(() => {
+    const sess = sessionRef.current;
+    if (!sess || sess.streams.length <= 1) return;
+    const nextIdx = (sess.currentIdx + 1) % sess.streams.length;
+    handleSwitchStream(nextIdx, `Switched to ${sess.streams[nextIdx].quality} · ${sess.streams[nextIdx].addonName}`);
+  }, [handleSwitchStream]);
+
+  // Attach HTML5 <video> events for active session
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid || !session) return;
+
+    const onLoadedMetadata = () => {
+      const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
+      setDuration(dur);
+      setPlaybackError(null);
+      if (!startSeekAppliedRef.current && session.startSecs > 2 && (dur === 0 || session.startSecs < dur * 0.92)) {
+        try {
+          vid.currentTime = session.startSecs;
+        } catch {
+          // ignore
+        }
+        startSeekAppliedRef.current = true;
+      }
+      refreshEmbeddedTracks();
+      vid.play().catch(() => {});
+    };
+
+    const onCanPlay = () => {
+      setBuffering(false);
+      if (vid.paused && !paused) {
+        vid.play().catch(() => {});
+      }
+    };
+
+    const onPlay = () => {
+      setPaused(false);
+      setBuffering(false);
+    };
+
+    const onPause = () => {
+      setPaused(true);
+    };
+
+    const onWaiting = () => {
+      setBuffering(true);
+      if (activeProfile?.settings.autoSwitchOnBuffer !== false) {
+        const now = Date.now();
+        bufferTimestampsRef.current = bufferTimestampsRef.current.filter((t) => now - t <= 45000);
+        bufferTimestampsRef.current.push(now);
+        const sess = sessionRef.current;
+        if (
+          bufferTimestampsRef.current.length >= 3 &&
+          sess &&
+          sess.attempts < FAILOVER_MAX_TRIES &&
+          sess.currentIdx + 1 < sess.streams.length
+        ) {
+          handleSwitchStream(sess.currentIdx + 1, "Buffering detected — switching to backup stream");
+        }
+      }
+    };
+
+    const onTimeUpdate = () => {
+      const cur = vid.currentTime || 0;
+      const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
+      setTimePos(cur);
+      setDuration(dur);
+      if (vid.buffered && vid.buffered.length > 0) {
+        setBufferedEnd(vid.buffered.end(vid.buffered.length - 1));
+      }
+
+      // Check intro / outro markers
+      const curMs = cur * 1000;
+      const durMs = dur * 1000;
+      const curMarker = markers.find(
+        (m) => (m.type === "intro" || m.type === "recap" || m.type === "credits") && curMs >= m.timeMs && curMs < (m.endMs || m.timeMs + 90000)
+      );
+      if (curMarker) {
+        activeMarkerRef.current = curMarker;
+        const lbl = curMarker.type === "credits" ? "Skip Credits" : curMarker.type === "recap" ? "Skip Recap" : "Skip Intro";
+        setNotifySkipText(lbl);
+
+        const s = activeProfile?.settings;
+        const wantAutoIntro = Boolean(s?.autoSkipIntro) || (Boolean(s?.autoSkipBinge !== false) && Boolean(sessionRef.current?.isBinge));
+        if (
+          wantAutoIntro &&
+          (curMarker.type === "intro" || curMarker.type === "recap") &&
+          curMarker.endMs &&
+          !introAutoSkippedRef.current.has(curMarker.timeMs)
+        ) {
+          introAutoSkippedRef.current.add(curMarker.timeMs);
+          vid.currentTime = curMarker.endMs / 1000;
+          setNotifySkipText("");
+        }
+      } else {
+        activeMarkerRef.current = null;
+        setNotifySkipText("");
+      }
+
+      // Auto-skip outro if enabled
+      const s = activeProfile?.settings;
+      const verifiedOutro = markers.find((m) => m.type === "credits");
+      const autoOutroDurMs = autoOutroWindowMs(durMs);
+      const inOutroWindow =
+        durMs > 120000 &&
+        ((verifiedOutro && curMs >= verifiedOutro.timeMs) ||
+          (autoOutroDurMs > 0 && curMs >= durMs - autoOutroDurMs));
+
+      if (
+        !outroAutoSkippedRef.current &&
+        nextEpPreview &&
+        inOutroWindow &&
+        s &&
+        shouldAutoSkipOutro({
+          alwaysSkip: Boolean(s.autoSkipOutro),
+          bingeSkip: s.autoSkipOutroBinge !== false,
+          isBinge: Boolean(sessionRef.current?.isBinge),
+          mode: s.autoSkipOutroMode ?? "verified_only",
+          hasVerifiedOutro: Boolean(verifiedOutro),
+          hasNextEpisode: Boolean(nextEpPreview),
+        }) !== "none"
+      ) {
+        outroAutoSkippedRef.current = true;
+        void handlePlayNextEpisode();
+      } else if (!curMarker && inOutroWindow) {
+        setNotifySkipText(nextEpPreview ? "Next Episode" : "Skip Credits");
+      }
+
+      // Save progress every 10s
+      const now = Date.now();
+      if (dur > 20 && cur > 5 && now - progressSavedAtRef.current > 10000 && sessionRef.current) {
+        progressSavedAtRef.current = now;
+        void persistProgress(sessionRef.current, cur, dur, false);
+      }
+    };
+
+    const onEnded = () => {
+      if (eofHandledRef.current) return;
+      eofHandledRef.current = true;
+      const sess = sessionRef.current;
+      const dur = Number.isFinite(vid.duration) ? vid.duration : duration;
+      if (sess && activeProfile) {
+        setWatchedVideoIds(activeProfile.id, sess.item.id, [sess.videoId], true);
+        setWatchedTick((t) => t + 1);
+        void persistProgress(sess, dur, dur, Boolean(nextEpPreview));
+      }
+      if (nextEpPreview) {
+        void handlePlayNextEpisode();
+      }
+    };
+
+    const onError = () => {
+      const sess = sessionRef.current;
+      if (sess && sess.attempts < FAILOVER_MAX_TRIES && sess.currentIdx + 1 < sess.streams.length) {
+        handleSwitchStream(sess.currentIdx + 1, "Stream codec/network error — trying next source");
+      } else {
+        setBuffering(false);
+        setPlaybackError("Could not play this stream on webOS. Try another source.");
+      }
+    };
+
+    vid.addEventListener("loadedmetadata", onLoadedMetadata);
+    vid.addEventListener("canplay", onCanPlay);
+    vid.addEventListener("play", onPlay);
+    vid.addEventListener("pause", onPause);
+    vid.addEventListener("waiting", onWaiting);
+    vid.addEventListener("timeupdate", onTimeUpdate);
+    vid.addEventListener("ended", onEnded);
+    vid.addEventListener("error", onError);
+
+    return () => {
+      vid.removeEventListener("loadedmetadata", onLoadedMetadata);
+      vid.removeEventListener("canplay", onCanPlay);
+      vid.removeEventListener("play", onPlay);
+      vid.removeEventListener("pause", onPause);
+      vid.removeEventListener("waiting", onWaiting);
+      vid.removeEventListener("timeupdate", onTimeUpdate);
+      vid.removeEventListener("ended", onEnded);
+      vid.removeEventListener("error", onError);
+    };
+  }, [session, activeProfile, markers, nextEpPreview, paused, duration, handlePlayNextEpisode, handleSwitchStream, persistProgress, refreshEmbeddedTracks]);
+
+  const handleClosePlayer = useCallback(() => {
+    const sess = sessionRef.current;
+    const vid = videoRef.current;
+    if (sess && vid && vid.currentTime > 5 && Number.isFinite(vid.duration) && vid.duration > 0) {
+      void persistProgress(sess, vid.currentTime, vid.duration, false);
+    }
+    if (vid) {
+      try {
+        vid.pause();
+        vid.removeAttribute("src");
+        vid.load();
+      } catch {
+        // ignore
+      }
+    }
+    setSession(null);
+    sessionRef.current = null;
+  }, [persistProgress]);
+
+  const openPlayOrSources = useCallback(
+    async (item: MetaPreview, videoId: string, forceSources = false, label?: string, startSecs = 0) => {
+      if (!activeProfile) return;
+      setSourcesModal({ item, videoId, label, streams: [], loading: true });
+      try {
+        const raw = await fetchStreams(addons, item.type, videoId);
+        const ranked = rankStreams(
+          raw,
+          activeProfile.settings.streamPreference,
+          activeProfile.settings.streamingServerUrl,
+          {
+            disableP2P: activeProfile.settings.disableP2P !== false,
+            webosCodecSafe: activeProfile.settings.webosCodecSafe !== false,
+            sortOrder: activeProfile.settings.streamSortOrder,
+            videoId,
+            titleName: item.name,
+          }
+        );
+
+        if (!forceSources && activeProfile.settings.autoPlayBest && ranked.length > 0) {
+          setSourcesModal(null);
+          void startPlayback(item, videoId, ranked, 0, startSecs, label, false);
+          return;
+        }
+        setSourcesModal({ item, videoId, label, streams: ranked, loading: false });
+      } catch {
+        setSourcesModal({ item, videoId, label, streams: [], loading: false });
+        showToast("Failed to load streams");
+      }
+    },
+    [activeProfile, addons, showToast, startPlayback]
+  );
+
+  const handleAddAddon = useCallback(
+    async (url: string) => {
+      if (!activeProfile) return;
+      const addon = await fetchAddonManifest(url);
+      if (!addons.some((a) => a.transportUrl === addon.transportUrl)) {
+        setAddons((prev) => [...prev, addon]);
+      }
+      showToast(`Added ${addon.manifest.name}`);
+    },
+    [activeProfile, addons, showToast]
+  );
+
+  const handleToggleWatched = useCallback(
+    async (item: MetaPreview, videoIds: string[], watched: boolean) => {
+      if (!activeProfile) return;
+      setWatchedVideoIds(activeProfile.id, item.id, videoIds, watched);
+      setWatchedTick((t) => t + 1);
+      if (watched && videoIds.length === 1 && activeProfile.authKey) {
+        try {
+          const putItem = buildStremioLibraryPutItem(rawLibraryMapRef.current.get(item.id), {
+            id: item.id,
+            type: item.type,
+            name: item.name,
+            poster: item.poster,
+            background: item.background,
+            videoId: videoIds[0],
+            timeOffsetSec: 3600,
+            durationSec: 3600,
+            finished: true,
+            nextEpisodePending: item.type === "series",
+          });
+          rawLibraryMapRef.current.set(item.id, putItem);
+          await saveLibraryItem(activeProfile.authKey, putItem);
+        } catch {
+          // ignore
+        }
+      }
+      showToast(watched ? "Marked as watched" : "Marked as unwatched");
+    },
+    [activeProfile, showToast]
+  );
+
+  if (!activeProfile) {
+    return (
+      <ProfilePicker
+        profiles={profiles}
+        onSelect={(p) => {
+          setActiveProfile(p);
+          setActiveProfileId(p.id);
+          setProfiles(loadProfiles());
+        }}
+        onProfilesChanged={() => setProfiles(loadProfiles())}
+      />
+    );
+  }
+
+  const activeStream = session ? session.streams[session.currentIdx] : null;
+  const heroSource = activeProfile.settings.heroSource;
+  const heroPool = heroSource === "anime_schedule" ? (animeRails[0]?.items || []) : (rails[0]?.items || []);
+  const hideRatings = activeProfile.settings.ratingsDisplay === "off";
+  const inLibrary = selectedItem ? libraryItems.some((l) => l.id === selectedItem.id) : false;
+
+  return (
+    <div className="app-shell">
+      <NavRail
+        activeTab={tab}
+        profile={activeProfile}
+        autoHide={activeProfile.settings.autoHideNav}
+        onSelectTab={(next) => {
+          setSelectedItem(null);
+          setTab(next);
+        }}
+        onSwitchProfile={() => {
+          setActiveProfile(null);
+          setActiveProfileId(null);
+        }}
+        onOpenLocalFile={() => showToast("Local files are not supported on webOS")}
+        isFullscreen={true}
+        onToggleFullscreen={() => {}}
+      />
+
+      <main className="main-content">
+        {selectedItem ? (
+          <DetailsPage
+            preview={selectedItem}
+            addons={addons}
+            settings={activeProfile.settings}
+            inLibrary={inLibrary}
+            watchedVideoIds={getWatchedVideoIds(activeProfile.id, selectedItem.id)}
+            onBack={() => setSelectedItem(null)}
+            onToggleLibrary={(it) => {
+              const exists = libraryItems.some((l) => l.id === it.id);
+              setLibraryItems((prev) =>
+                exists ? prev.filter((l) => l.id !== it.id) : [it, ...prev]
+              );
+              showToast(exists ? "Removed from library" : "Added to library");
+            }}
+            onMarkWatched={(it, videoIds, watched) => handleToggleWatched(it, videoIds, watched)}
+            onPlay={(it, videoId, episodeLabel) =>
+              openPlayOrSources(it, videoId || it.id, false, episodeLabel, 0)
+            }
+            onShowSources={(it, videoId, episodeLabel) =>
+              openPlayOrSources(it, videoId || it.id, true, episodeLabel, 0)
+            }
+          />
+        ) : tab === "home" ? (
+          <HomePage
+            hero={heroPool[0] || null}
+            heroItems={heroPool.slice(0, 6)}
+            hideHero={heroSource === "off"}
+            hideRatings={hideRatings}
+            continueWatching={continueWatching}
+            rails={rails}
+            loading={loadingCatalogs}
+            onOpenDetails={(item) => setSelectedItem(item)}
+            onPlayNow={(item) => {
+              const vid = item._progress?.videoId || item.id;
+              const start = item._progress?.nextEpisodePending ? 0 : (item._progress?.timeOffset || 0);
+              void openPlayOrSources(item, vid, false, undefined, start);
+            }}
+            onShowSources={(item) => {
+              const vid = item._progress?.videoId || item.id;
+              void openPlayOrSources(item, vid, true, undefined, 0);
+            }}
+          />
+        ) : tab === "anime" ? (
+          <HomePage
+            heading="Anime Schedule"
+            hero={animeRails[0]?.items[0] || null}
+            heroItems={(animeRails[0]?.items || []).slice(0, 6)}
+            hideHero={heroSource === "off"}
+            hideRatings={hideRatings}
+            continueWatching={[]}
+            rails={animeRails}
+            loading={loadingCatalogs}
+            onOpenDetails={(item) => setSelectedItem(item)}
+            onPlayNow={(item) => void openPlayOrSources(item, item.id, false, undefined, 0)}
+            onShowSources={(item) => void openPlayOrSources(item, item.id, true, undefined, 0)}
+          />
+        ) : tab === "discover" ? (
+          <DiscoverPage
+            addons={addons}
+            hideRatings={hideRatings}
+            onOpenDetails={(item) => setSelectedItem(item)}
+            onPlayNow={(item) => void openPlayOrSources(item, item.id, false, undefined, 0)}
+          />
+        ) : tab === "search" ? (
+          <SearchPage
+            profileId={activeProfile.id}
+            addons={addons}
+            hideRatings={hideRatings}
+            state={searchState}
+            onChangeState={setSearchState}
+            onOpenDetails={(item) => setSelectedItem(item)}
+            onPlayNow={(item) => void openPlayOrSources(item, item.id, false, undefined, 0)}
+          />
+        ) : tab === "library" ? (
+          <LibraryPage
+            items={libraryItems}
+            hideRatings={hideRatings}
+            onOpenDetails={(item) => setSelectedItem(item)}
+            onPlayNow={(item) => void openPlayOrSources(item, item.id, false, undefined, 0)}
+          />
+        ) : tab === "addons" ? (
+          <AddonsPage
+            profile={activeProfile}
+            addons={addons}
+            onAddonsUpdated={(next) => setAddons(next)}
+          />
+        ) : (
+          <SettingsPage
+            profile={activeProfile}
+            onUpdateSettings={handleUpdateSettings}
+            onUpdateProfile={handleUpdateProfile}
+            onProfileDeleted={() => {
+              setProfiles(loadProfiles());
+              setActiveProfile(null);
+              setActiveProfileId(null);
+            }}
+          />
+        )}
+      </main>
+
+      {sourcesModal && (
+        <SourcesModal
+          title={sourcesModal.item.name}
+          streams={sourcesModal.streams}
+          loading={sourcesModal.loading}
+          onClose={() => setSourcesModal(null)}
+          onPick={(idx) => {
+            const m = sourcesModal;
+            setSourcesModal(null);
+            void startPlayback(m.item, m.videoId, m.streams, idx, 0, m.label, false);
+          }}
+        />
+      )}
+
+      {session && activeStream && activeStream.url && (
+        <PlayerOverlay
+          title={session.title}
+          subtitle={session.subtitle}
+          videoRef={videoRef}
+          streamUrl={activeStream.url}
+          timePos={timePos}
+          duration={duration}
+          bufferedEnd={bufferedEnd}
+          paused={paused}
+          buffering={buffering}
+          muted={muted}
+          streams={session.streams}
+          currentStreamIdx={session.currentIdx}
+          addonSubtitles={addonSubtitles}
+          addonSubsLoading={addonSubsLoading}
+          preferredSubLangs={activeProfile.settings.subLangs}
+          rememberedSubLang={getTitleSubLang(activeProfile.id, session.item.id)}
+          activeSubLang={activeSubLang}
+          activeSubCues={activeSubCues}
+          activeSubLabel={activeSubLabel}
+          subDelaySec={subDelaySec}
+          subPos={activeProfile.settings.subPos ?? 90}
+          subScale={activeProfile.settings.subScale ?? 1.0}
+          subColor={activeProfile.settings.subColor || "#FFFFFF"}
+          subAutoSyncStatus={subAutoSyncStatus}
+          embeddedAudioTracks={embeddedAudioTracks}
+          embeddedTextTracks={embeddedTextTracks}
+          markers={markers}
+          notifySkipText={notifySkipText}
+          failoverBanner={failoverBanner}
+          nextEpisodeTitle={nextEpPreview?.label}
+          playbackError={playbackError}
+          onBack={handleClosePlayer}
+          onTogglePause={() => {
+            const vid = videoRef.current;
+            if (!vid) return;
+            if (vid.paused) vid.play().catch(() => {});
+            else vid.pause();
+          }}
+          onSeek={(sec) => {
+            const vid = videoRef.current;
+            if (!vid) return;
+            vid.currentTime = Math.max(0, sec);
+            setTimePos(vid.currentTime);
+          }}
+          onToggleMute={() => {
+            const vid = videoRef.current;
+            if (!vid) return;
+            vid.muted = !vid.muted;
+            setMuted(vid.muted);
+          }}
+          onSelectStream={(idx) => handleSwitchStream(idx)}
+          onSwitchNextStream={handleSwitchNextStream}
+          onSelectAudioTrack={(idx) => {
+            const vid = videoRef.current as any;
+            if (!vid || !vid.audioTracks) return;
+            for (let i = 0; i < vid.audioTracks.length; i++) {
+              vid.audioTracks[i].enabled = i === idx;
+            }
+            refreshEmbeddedTracks();
+          }}
+          onSelectEmbeddedSub={(idx) => {
+            const vid = videoRef.current;
+            setActiveSubCues([]);
+            setActiveSubLabel(undefined);
+            setSubAutoSyncStatus("");
+            if (vid && vid.textTracks) {
+              for (let i = 0; i < vid.textTracks.length; i++) {
+                vid.textTracks[i].mode = idx === i ? "showing" : "disabled";
+              }
+              if (idx !== null && vid.textTracks[idx]) {
+                const lang = vid.textTracks[idx].language || "";
+                setActiveSubLang(lang || null);
+                setTitleSubLang(activeProfile.id, session.item.id, lang || null);
+              }
+            }
+            refreshEmbeddedTracks();
+          }}
+          onSelectAddonSubtitle={(sub) => {
+            activeSubAutoSyncedRef.current = false;
+            void loadAddonSubtitle(sub, addonSubtitles, true);
+          }}
+          onSelectSubOff={() => {
+            const vid = videoRef.current;
+            if (vid && vid.textTracks) {
+              for (let i = 0; i < vid.textTracks.length; i++) {
+                vid.textTracks[i].mode = "disabled";
+              }
+            }
+            setActiveSubCues([]);
+            setActiveSubLang(null);
+            setActiveSubLabel(undefined);
+            setSubAutoSyncStatus("");
+            setTitleSubLang(activeProfile.id, session.item.id, "off");
+            refreshEmbeddedTracks();
+          }}
+          onSubDelayChange={(delta) => setSubDelaySec((d) => Math.round((d + delta) * 10) / 10)}
+          onAutoSyncNow={() => {
+            if (activeSubCues.length > 0) {
+              void runAutoSyncAgainstRef(activeSubCues, null, addonSubtitles);
+            }
+          }}
+          onSubPosChange={(pos) => handleUpdateSettings({ subPos: pos })}
+          onSubScaleChange={(scale) => handleUpdateSettings({ subScale: scale })}
+          onSkipActiveMarker={() => {
+            const vid = videoRef.current;
+            const mk = activeMarkerRef.current;
+            if (mk && mk.endMs && vid) {
+              vid.currentTime = mk.endMs / 1000;
+              setNotifySkipText("");
+            } else if (nextEpPreview) {
+              void handlePlayNextEpisode();
+            }
+          }}
+          onPlayNextEpisode={nextEpPreview ? () => void handlePlayNextEpisode() : undefined}
+        />
+      )}
+
+      {toast && <div className="toast-banner">{toast}</div>}
+    </div>
+  );
+};

@@ -1,0 +1,9 @@
+{
+  "id": "com.mountaincastle47.alder.service",
+  "description": "Alder CORS-free HTTP proxy service for Stremio addons and subtitles",
+  "services": [
+    {
+      "name": "com.mountaincastle47.alder.service"
+    }
+  ]
+}
