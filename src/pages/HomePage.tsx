@@ -165,6 +165,7 @@ export const HomePage: React.FC<Props> = ({
                   onFocusItem={handleFocusItem}
                   onOpen={onOpenDetails}
                   onPlay={onPlayNow}
+                  onLongPress={onShowSources}
                 />
               ))}
             </div>
@@ -186,6 +187,7 @@ export const HomePage: React.FC<Props> = ({
                   onFocusItem={handleFocusItem}
                   onOpen={onOpenDetails}
                   onPlay={onPlayNow}
+                  onLongPress={onShowSources}
                 />
               ))}
             </div>

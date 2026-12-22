@@ -11,6 +11,7 @@ interface Props {
   onFocusItem?: (item: MetaPreview) => void;
   onOpen: (item: MetaPreview) => void;
   onPlay: (item: MetaPreview) => void;
+  onLongPress?: (item: MetaPreview) => void;
 }
 
 /**
@@ -18,11 +19,14 @@ interface Props {
  * - Portrait 2:3 for catalog rows
  * - Wide 16:9 with bottom title scrim and tungsten progress bar for Continue Watching
  * - Triggers focus-driven hero updates on D-pad focus / mouse hover
+ * - Hold OK/Enter (>= 600ms) opens SourcesModal when onLongPress is provided
  */
 export const PosterCard: React.FC<Props> = React.memo(
-  ({ item, wide, autoFocus, hideRatings, onFocusItem, onOpen, onPlay }) => {
+  ({ item, wide, autoFocus, hideRatings, onFocusItem, onOpen, onPlay, onLongPress }) => {
     const { t } = useI18n();
     const [imgFailed, setImgFailed] = useState(false);
+    const holdTimerRef = React.useRef<number | undefined>(undefined);
+    const holdFiredRef = React.useRef(false);
     const imgSrc = wide ? item.background || item.poster : item.poster || item.background;
     const progressPct =
       item._progress && item._progress.duration > 0
@@ -56,15 +60,49 @@ export const PosterCard: React.FC<Props> = React.memo(
         onMouseEnter={() => {
           if (onFocusItem) onFocusItem(item);
         }}
-        onClick={() => onOpen(item)}
+        onClick={() => {
+          if (holdFiredRef.current) {
+            holdFiredRef.current = false;
+            return;
+          }
+          onOpen(item);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.keyCode === 13) {
             e.preventDefault();
-            onOpen(item);
+            if (e.repeat) return;
+            holdFiredRef.current = false;
+            if (onLongPress) {
+              if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+              holdTimerRef.current = window.setTimeout(() => {
+                holdFiredRef.current = true;
+                onLongPress(item);
+              }, 600);
+            }
           } else if (e.keyCode === 415) {
             e.preventDefault();
             onPlay(item);
           }
+        }}
+        onKeyUp={(e) => {
+          if (e.key === "Enter" || e.keyCode === 13) {
+            if (holdTimerRef.current) {
+              window.clearTimeout(holdTimerRef.current);
+              holdTimerRef.current = undefined;
+            }
+            if (!holdFiredRef.current) {
+              e.preventDefault();
+              onOpen(item);
+            }
+            holdFiredRef.current = false;
+          }
+        }}
+        onBlur={() => {
+          if (holdTimerRef.current) {
+            window.clearTimeout(holdTimerRef.current);
+            holdTimerRef.current = undefined;
+          }
+          holdFiredRef.current = false;
         }}
       >
         <div className="poster-img-wrap">

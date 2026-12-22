@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
-  FastForward,
   Layers,
   Pause,
   Play,
@@ -175,6 +174,8 @@ export const PlayerOverlay: React.FC<Props> = ({
     return () => window.clearInterval(id);
   }, []);
 
+  const prevDrawerRef = useRef<"none" | "subs" | "sources">("none");
+
   useEffect(() => {
     if (drawer !== "none" || paused) {
       setHudVisible(true);
@@ -183,7 +184,19 @@ export const PlayerOverlay: React.FC<Props> = ({
       wakeHud();
     }
     if (drawer !== "none") {
+      prevDrawerRef.current = drawer;
       const tId = window.setTimeout(() => focusInitialInScope(), 30);
+      return () => {
+        window.clearTimeout(tId);
+        if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+      };
+    }
+    if (prevDrawerRef.current !== "none") {
+      prevDrawerRef.current = "none";
+      const tId = window.setTimeout(() => {
+        const playBtn = document.querySelector(".primary-play-btn") as HTMLElement | null;
+        if (playBtn) playBtn.focus();
+      }, 30);
       return () => {
         window.clearTimeout(tId);
         if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
@@ -193,6 +206,15 @@ export const PlayerOverlay: React.FC<Props> = ({
       if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     };
   }, [drawer, paused]);
+
+  useEffect(() => {
+    if (!playbackError) return;
+    const tId = window.setTimeout(() => {
+      const btn = document.querySelector(".error-box button") as HTMLElement | null;
+      if (btn) btn.focus();
+    }, 30);
+    return () => window.clearTimeout(tId);
+  }, [playbackError]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -442,23 +464,26 @@ export const PlayerOverlay: React.FC<Props> = ({
         </button>
       )}
 
-      {/* Top HUD */}
+      {/* Top HUD — Alder calm minimalist bar */}
       <div className={`player-hud-top ${hudVisible ? "visible" : ""}`}>
         <div style={{ display: "flex", alignItems: "center" }}>
           <button className="icon-btn" onClick={onBack} title={t("common.back")} style={{ marginRight: 14 }}>
             <ArrowLeft size={22} />
           </button>
           <div>
-            <div style={{ fontSize: 22, fontWeight: 700 }}>{title}</div>
+            <div style={{ fontFamily: "var(--font-serif)", fontSize: 28, fontWeight: 400, lineHeight: 1.08, color: "var(--text)" }}>
+              {title}
+            </div>
             {subtitle && (
-              <div style={{ fontSize: 14, color: "rgba(243,244,247,0.75)", marginTop: 2 }}>{subtitle}</div>
+              <div style={{ fontSize: 13.5, color: "var(--text-muted)", marginTop: 2 }}>{subtitle}</div>
             )}
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center" }}>
-          <span className="pill-badge" style={{ marginRight: 10 }}>
-            {formatClock(nowClock)}
-            {duration > 0 ? ` · ${t("player.ends_at", { time: formatClock(endClock) })}` : ""}
+          <span className="pill-badge" style={{ marginRight: 10, fontVariantNumeric: "tabular-nums" }}>
+            {duration > 0
+              ? `${t("player.time_left", { time: fmtTime(remainingSec) })} · ${t("player.ends_at", { time: formatClock(endClock) })}`
+              : formatClock(nowClock)}
           </span>
           {curStream && (
             <span className="pill-badge">
@@ -520,8 +545,9 @@ export const PlayerOverlay: React.FC<Props> = ({
             <button className="icon-btn" onClick={onToggleMute} style={{ marginRight: 14 }}>
               {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
             </button>
-            <span style={{ fontSize: 15, fontVariantNumeric: "tabular-nums" }}>
-              {fmtTime(timePos)} / {fmtTime(duration)}
+            <span style={{ fontSize: 14.5, color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
+              {fmtTime(timePos)}
+              {duration > 0 ? ` · -${fmtTime(remainingSec)}` : ""}
             </span>
           </div>
 
@@ -531,15 +557,6 @@ export const PlayerOverlay: React.FC<Props> = ({
                 {subAutoSyncStatus}
               </span>
             )}
-            <button
-              className="btn-secondary"
-              style={{ marginRight: 8 }}
-              onClick={onSwitchNextStream}
-              title={t("player.switch_stream")}
-            >
-              <FastForward size={15} style={{ marginRight: 6, verticalAlign: "middle" }} />
-              {t("player.switch_stream")}
-            </button>
             <button
               className="btn-secondary"
               style={{ marginRight: 8 }}
@@ -726,16 +743,18 @@ export const PlayerOverlay: React.FC<Props> = ({
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
               <span style={{ fontSize: 13 }}>{t("player.position")}</span>
-              <div style={{ display: "flex" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end" }}>
                 {[
                   { label: t("sub.pos_top"), val: 12 },
+                  { label: t("sub.pos_upper"), val: 25 },
                   { label: t("sub.pos_raised"), val: 80 },
                   { label: t("sub.pos_default"), val: 90 },
+                  { label: t("sub.pos_bottom"), val: 96 },
                 ].map((p) => (
                   <button
                     key={p.val}
                     className={`tab-btn ${subPos === p.val ? "active" : ""}`}
-                    style={{ padding: "4px 9px", fontSize: 12, marginLeft: 5 }}
+                    style={{ padding: "4px 8px", fontSize: 11.5, marginLeft: 4, marginBottom: 4 }}
                     onClick={() => onSubPosChange(p.val)}
                   >
                     {p.label}

@@ -4,6 +4,8 @@ import { callLunaFetch, isWebOS } from "./http";
 import { sha256HexFallback } from "./profiles";
 import {
   evaluateWebosCodecSafety,
+  FAILOVER_MAX_TRIES,
+  FAILOVER_STALL_MS,
   findLowerQualityFallback,
   rankStreams,
 } from "./streamsResolver";
@@ -396,5 +398,13 @@ describe("Complete Korean (한국어) i18n anti-leakage & P2P toggle tests", () 
     expect(getDirectionFromEvent({ keyCode: 38, key: "" } as KeyboardEvent)).toBe("up");
     expect(getDirectionFromEvent({ keyCode: 39, key: "" } as KeyboardEvent)).toBe("right");
     expect(getDirectionFromEvent({ keyCode: 40, key: "" } as KeyboardEvent)).toBe("down");
+  });
+
+  it("enforces 12s silent failover threshold, 3-try picker cap, and zero +85s shortcut", () => {
+    expect(FAILOVER_MAX_TRIES).toBe(3);
+    expect(FAILOVER_STALL_MS).toBe(12_000);
+    for (const val of [...Object.values(TRANSLATIONS.en), ...Object.values(TRANSLATIONS.ko)]) {
+      expect(val.includes("+85"), `Forbidden +85 shortcut text found: ${val}`).toBe(false);
+    }
   });
 });

@@ -50,6 +50,7 @@ import {
 } from "./services/stremio";
 import {
   FAILOVER_MAX_TRIES,
+  FAILOVER_STALL_MS,
   findLowerQualityFallback,
   rankStreams,
 } from "./services/streamsResolver";
@@ -164,6 +165,23 @@ export const App: React.FC = () => {
   const activeSubAutoSyncedRef = useRef(false);
   const rawLibraryMapRef = useRef<Map<string, any>>(new Map());
   const activeMarkerRef = useRef<TimelineMarker | null>(null);
+  const hasRenderedVideoRef = useRef(false);
+  const noVideoTimerRef = useRef<number | undefined>(undefined);
+
+  const teardownVideoElement = useCallback((vid: HTMLVideoElement | null) => {
+    if (noVideoTimerRef.current) {
+      window.clearTimeout(noVideoTimerRef.current);
+      noVideoTimerRef.current = undefined;
+    }
+    if (!vid) return;
+    try {
+      vid.pause();
+      vid.removeAttribute("src");
+      vid.load();
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -756,11 +774,14 @@ export const App: React.FC = () => {
       const sess = sessionRef.current;
       if (!sess || idx < 0 || idx >= sess.streams.length) return;
       const curT = videoRef.current?.currentTime || timePos;
+      const resumeAt = curT > 2 ? curT : sess.startSecs;
+      teardownVideoElement(videoRef.current);
+      hasRenderedVideoRef.current = false;
       const nextSess: PlaybackSession = {
         ...sess,
         currentIdx: idx,
         attempts: sess.attempts + 1,
-        startSecs: curT > 5 ? curT : 0,
+        startSecs: resumeAt,
       };
       setSession(nextSess);
       sessionRef.current = nextSess;
@@ -773,7 +794,35 @@ export const App: React.FC = () => {
         window.setTimeout(() => setFailoverBanner(null), 4000);
       }
     },
-    [timePos]
+    [teardownVideoElement, timePos]
+  );
+
+  const triggerFailover = useCallback(
+    (silentReason?: string) => {
+      const sess = sessionRef.current;
+      if (!sess) return;
+      if (sess.attempts < FAILOVER_MAX_TRIES && sess.currentIdx + 1 < sess.streams.length) {
+        // Silent failover to next best stream at the exact same timestamp
+        handleSwitchStream(sess.currentIdx + 1, silentReason);
+        return;
+      }
+      // After 3 consecutive failures (or no backups left), tear down cleanly and open SourcesModal
+      teardownVideoElement(videoRef.current);
+      setSession(null);
+      sessionRef.current = null;
+      setBuffering(false);
+      setPlaybackError(null);
+      setSourcesModal({
+        item: sess.item,
+        videoId: sess.videoId,
+        label: sess.subtitle,
+        rawStreams: sess.streams.map((s) => ({ addonName: s.addonName, stream: s.raw })),
+        streams: sess.streams,
+        loading: false,
+      });
+      showToast(t("player.failover_3_picker"));
+    },
+    [handleSwitchStream, showToast, t, teardownVideoElement]
   );
 
   const handleSwitchNextStream = useCallback(() => {
@@ -848,6 +897,16 @@ export const App: React.FC = () => {
       setBuffering(false);
     };
 
+    const onPlaying = () => {
+      hasRenderedVideoRef.current = true;
+      if (noVideoTimerRef.current) {
+        window.clearTimeout(noVideoTimerRef.current);
+        noVideoTimerRef.current = undefined;
+      }
+      setPaused(false);
+      setBuffering(false);
+    };
+
     const onPause = () => {
       setPaused(true);
     };
@@ -877,6 +936,13 @@ export const App: React.FC = () => {
     const onTimeUpdate = () => {
       const cur = vid.currentTime || 0;
       const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
+      if (!hasRenderedVideoRef.current && cur > 0 && (vid.videoWidth > 0 || vid.readyState >= 2)) {
+        hasRenderedVideoRef.current = true;
+        if (noVideoTimerRef.current) {
+          window.clearTimeout(noVideoTimerRef.current);
+          noVideoTimerRef.current = undefined;
+        }
+      }
       const nowTick = Date.now();
       // Throttle React state re-renders to ~2.5Hz for smooth TV SoC playback
       if (nowTick - timeUpdateUiRef.current >= 400 || Math.abs(cur - timePos) >= 1.5) {
@@ -974,18 +1040,22 @@ export const App: React.FC = () => {
     };
 
     const onError = () => {
-      const sess = sessionRef.current;
-      if (sess && sess.attempts < FAILOVER_MAX_TRIES && sess.currentIdx + 1 < sess.streams.length) {
-        handleSwitchStream(sess.currentIdx + 1, t("player.failover_error"));
-      } else {
-        setBuffering(false);
-        setPlaybackError(t("player.error_msg"));
-      }
+      triggerFailover();
     };
+
+    // 12-second no-video watchdog: silently failover at exact timestamp if no frames render
+    hasRenderedVideoRef.current = false;
+    if (noVideoTimerRef.current) window.clearTimeout(noVideoTimerRef.current);
+    noVideoTimerRef.current = window.setTimeout(() => {
+      if (!hasRenderedVideoRef.current && sessionRef.current && !vid.paused) {
+        triggerFailover();
+      }
+    }, FAILOVER_STALL_MS);
 
     vid.addEventListener("loadedmetadata", onLoadedMetadata);
     vid.addEventListener("canplay", onCanPlay);
     vid.addEventListener("play", onPlay);
+    vid.addEventListener("playing", onPlaying);
     vid.addEventListener("pause", onPause);
     vid.addEventListener("waiting", onWaiting);
     vid.addEventListener("timeupdate", onTimeUpdate);
@@ -993,16 +1063,21 @@ export const App: React.FC = () => {
     vid.addEventListener("error", onError);
 
     return () => {
+      if (noVideoTimerRef.current) {
+        window.clearTimeout(noVideoTimerRef.current);
+        noVideoTimerRef.current = undefined;
+      }
       vid.removeEventListener("loadedmetadata", onLoadedMetadata);
       vid.removeEventListener("canplay", onCanPlay);
       vid.removeEventListener("play", onPlay);
+      vid.removeEventListener("playing", onPlaying);
       vid.removeEventListener("pause", onPause);
       vid.removeEventListener("waiting", onWaiting);
       vid.removeEventListener("timeupdate", onTimeUpdate);
       vid.removeEventListener("ended", onEnded);
       vid.removeEventListener("error", onError);
     };
-  }, [session, activeProfile, markers, nextEpPreview, paused, duration, handlePlayNextEpisode, handleSwitchStream, persistProgress, refreshEmbeddedTracks]);
+  }, [session, activeProfile, markers, nextEpPreview, paused, duration, handlePlayNextEpisode, handleSwitchStream, triggerFailover, persistProgress, refreshEmbeddedTracks]);
 
   const handleClosePlayer = useCallback(() => {
     const sess = sessionRef.current;
@@ -1010,18 +1085,11 @@ export const App: React.FC = () => {
     if (sess && vid && vid.currentTime > 5 && Number.isFinite(vid.duration) && vid.duration > 0) {
       void persistProgress(sess, vid.currentTime, vid.duration, false);
     }
-    if (vid) {
-      try {
-        vid.pause();
-        vid.removeAttribute("src");
-        vid.load();
-      } catch {
-        // ignore
-      }
-    }
+    teardownVideoElement(vid);
+    hasRenderedVideoRef.current = false;
     setSession(null);
     sessionRef.current = null;
-  }, [persistProgress]);
+  }, [persistProgress, teardownVideoElement]);
 
   const openPlayOrSources = useCallback(
     async (item: MetaPreview, videoId: string, forceSources = false, label?: string, startSecs = 0) => {
