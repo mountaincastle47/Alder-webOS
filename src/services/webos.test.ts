@@ -248,7 +248,7 @@ describe("Subtitle auto-sync cross-correlation stress tests", () => {
 
     const synced = baseTimes.map((t, i) => ({ start: t, end: t + 2.2, text: `T${i}` }));
     const r3 = computeSubtitleOffset(synced, ref);
-    expect(r3.applied).toBe(true);
+    expect(r3.applied).toBe(false);
     expect(Math.abs(r3.offsetSec)).toBeLessThanOrEqual(0.15);
   });
 

@@ -78,6 +78,7 @@ interface Props {
   onSelectAddonSubtitle: (sub: AddonSubtitle) => void;
   onSelectSubOff: () => void;
   onSubDelayChange: (deltaSec: number) => void;
+  onSubDelaySet: (exactSec: number) => void;
   onSubDelayReset: () => void;
   onAutoSyncNow: () => void;
   onSubPosChange: (pos: number) => void;
@@ -144,6 +145,7 @@ export const PlayerOverlay: React.FC<Props> = ({
   onSelectAddonSubtitle,
   onSelectSubOff,
   onSubDelayChange,
+  onSubDelaySet,
   onSubDelayReset,
   onAutoSyncNow,
   onSubPosChange,
@@ -158,6 +160,8 @@ export const PlayerOverlay: React.FC<Props> = ({
   const [drawer, setDrawer] = useState<"none" | "subs" | "sources">("none");
   const [expandedLangCode, setExpandedLangCode] = useState<string | null>(null);
   const [subFilter, setSubFilter] = useState("");
+  const [editingDelay, setEditingDelay] = useState(false);
+  const [delayDraft, setDelayDraft] = useState("");
   const [nowClock, setNowClock] = useState(() => new Date());
   const hideTimerRef = useRef<number | undefined>(undefined);
 
@@ -701,25 +705,80 @@ export const PlayerOverlay: React.FC<Props> = ({
 
           <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
             <div className="drawer-section-label">{t("player.timing_appearance")}</div>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
               <span style={{ fontSize: 13 }}>
-                {t("player.delay", { val: `${subDelaySec >= 0 ? "+" : ""}${subDelaySec.toFixed(1)}` })}
+                {t("player.delay", { val: `${subDelaySec >= 0 ? "+" : ""}${subDelaySec.toFixed(2)}` })}
               </span>
               <div style={{ display: "flex", alignItems: "center" }}>
                 <button className="btn-secondary" style={{ padding: "5px 10px", marginRight: 6 }} onClick={onAutoSyncNow}>
                   <RefreshCw size={13} style={{ marginRight: 4, verticalAlign: "middle" }} />
                   {t("player.auto_sync")}
                 </button>
-                <button className="btn-secondary" style={{ padding: "5px 10px", marginRight: 6 }} onClick={onSubDelayReset}>
-                  0s
-                </button>
-                <button className="btn-secondary" style={{ padding: "5px 10px", marginRight: 6 }} onClick={() => onSubDelayChange(-0.5)}>
-                  -0.5s
-                </button>
-                <button className="btn-secondary" style={{ padding: "5px 10px" }} onClick={() => onSubDelayChange(0.5)}>
-                  +0.5s
+                <button
+                  className="btn-secondary"
+                  style={{
+                    padding: "5px 10px",
+                    color: Math.abs(subDelaySec) >= 0.01 ? "var(--accent, #f3d9b1)" : undefined,
+                  }}
+                  onClick={() => {
+                    setEditingDelay(false);
+                    onSubDelayReset();
+                  }}
+                >
+                  {t("player.reset_delay")}
                 </button>
               </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+              <button className="btn-secondary" style={{ padding: "5px 9px" }} onClick={() => onSubDelayChange(-0.5)}>
+                -0.5s
+              </button>
+              <button className="btn-secondary" style={{ padding: "5px 9px" }} onClick={() => onSubDelayChange(-0.1)}>
+                -0.1s
+              </button>
+              {editingDelay ? (
+                <input
+                  autoFocus
+                  className="input-field"
+                  style={{ width: 82, padding: "4px 6px", fontSize: 13, textAlign: "center" }}
+                  value={delayDraft}
+                  placeholder="0.0"
+                  onChange={(e) => setDelayDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      const p = parseFloat(delayDraft.replace(",", "."));
+                      if (Number.isFinite(p)) onSubDelaySet(p);
+                      setEditingDelay(false);
+                    } else if (isBackKey(e.nativeEvent)) {
+                      e.stopPropagation();
+                      setEditingDelay(false);
+                    }
+                  }}
+                  onBlur={() => {
+                    const p = parseFloat(delayDraft.replace(",", "."));
+                    if (Number.isFinite(p)) onSubDelaySet(p);
+                    setEditingDelay(false);
+                  }}
+                />
+              ) : (
+                <button
+                  className="btn-secondary"
+                  style={{ padding: "5px 10px", minWidth: 74, textAlign: "center", fontVariantNumeric: "tabular-nums" }}
+                  title={t("player.type_delay_hint")}
+                  onClick={() => {
+                    setDelayDraft(subDelaySec === 0 ? "0" : subDelaySec.toFixed(2));
+                    setEditingDelay(true);
+                  }}
+                >
+                  {subDelaySec >= 0 ? `+${subDelaySec.toFixed(2)}` : subDelaySec.toFixed(2)}s
+                </button>
+              )}
+              <button className="btn-secondary" style={{ padding: "5px 9px" }} onClick={() => onSubDelayChange(0.1)}>
+                +0.1s
+              </button>
+              <button className="btn-secondary" style={{ padding: "5px 9px" }} onClick={() => onSubDelayChange(0.5)}>
+                +0.5s
+              </button>
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
               <span style={{ fontSize: 13 }}>{t("player.color")}</span>

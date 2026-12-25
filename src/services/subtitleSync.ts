@@ -1,4 +1,6 @@
-const SYNC_CACHE_PREFIX = "alder_sub_sync_v1_";
+import { CP949_TABLE } from "./cp949Table";
+
+const SYNC_CACHE_PREFIX = "alder_sub_sync_v2_";
 
 export function getCachedSyncOffset(key: string): number | null {
   try {
@@ -14,9 +16,17 @@ export function getCachedSyncOffset(key: string): number | null {
 export function setCachedSyncOffset(key: string, offsetSec: number): void {
   try {
     if (!Number.isFinite(offsetSec)) return;
-    localStorage.setItem(`${SYNC_CACHE_PREFIX}${key}`, String(Math.round(offsetSec * 20) / 20));
+    localStorage.setItem(`${SYNC_CACHE_PREFIX}${key}`, String(Math.round(offsetSec * 100) / 100));
   } catch {
     // ignore quota errors
+  }
+}
+
+export function clearCachedSyncOffset(key: string): void {
+  try {
+    localStorage.removeItem(`${SYNC_CACHE_PREFIX}${key}`);
+  } catch {
+    // ignore
   }
 }
 
@@ -28,38 +38,291 @@ export interface SubtitleCue {
 
 export interface SyncResult {
   offsetSec: number;
+  scale: number;
   confidence: number;
   applied: boolean;
   elapsedMs: number;
 }
 
 /**
- * Decodes subtitle bytes preferring UTF-8 (with BOM handling) and falling back
- * to Korean EUC-KR / Windows-949 when invalid UTF-8 sequences are detected.
+ * Extracts an optional `?senc=<hint>` query param and strips Stremio's `/subencoding-[^/]+/`
+ * server-side transcoder segment (which corrupts legacy CP949/EUC-KR and other non-UTF-8 files
+ * into U+FFFD) so we download untouched original bytes.
  */
-export function decodeSubtitleBytes(bytes: Uint8Array): string {
-  if (bytes.length === 0) return "";
-  // UTF-8 BOM
-  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-    return new TextDecoder("utf-8").decode(bytes.subarray(3));
-  }
-  // UTF-16 LE / BE BOM
-  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
-    return new TextDecoder("utf-16le").decode(bytes.subarray(2));
-  }
-  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
-    return new TextDecoder("utf-16be").decode(bytes.subarray(2));
-  }
-
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    try {
-      return new TextDecoder("euc-kr").decode(bytes);
-    } catch {
-      return new TextDecoder("latin1").decode(bytes);
+export function rawSubtitleUrl(url: string): { url: string; sencHint?: string } {
+  let sencHint: string | undefined;
+  const qIdx = url.indexOf("?");
+  if (qIdx !== -1) {
+    const hashIdx = url.indexOf("#", qIdx + 1);
+    const query = url.slice(qIdx + 1, hashIdx !== -1 ? hashIdx : url.length);
+    const parts = query.split("&");
+    for (let i = 0; i < parts.length; i++) {
+      const eq = parts[i].indexOf("=");
+      if (eq > 0 && parts[i].slice(0, eq).toLowerCase() === "senc") {
+        const val = parts[i].slice(eq + 1).trim().toLowerCase();
+        if (val) {
+          sencHint = val;
+          break;
+        }
+      }
     }
   }
+  const stripped = url.replace(/\/subencoding-[^/]+\//, "/");
+  return { url: stripped, sencHint };
+}
+
+function decodeCp949Table(bytes: Uint8Array): string {
+  let out = "";
+  let i = 0;
+  while (i < bytes.length) {
+    const b = bytes[i];
+    if (b < 0x80) {
+      out += String.fromCharCode(b);
+      i++;
+    } else if (b >= 0x81 && b <= 0xfe && i + 1 < bytes.length) {
+      const trail = bytes[i + 1];
+      if (trail >= 0x41 && trail <= 0xfe) {
+        const idx = (b - 0x81) * 190 + (trail - 0x41);
+        out += CP949_TABLE.charAt(idx) || "\uFFFD";
+        i += 2;
+      } else {
+        out += "\uFFFD";
+        i++;
+      }
+    } else {
+      out += "\uFFFD";
+      i++;
+    }
+  }
+  return out;
+}
+
+function mapCharsetLabel(label: string): string {
+  const l = label.trim().toLowerCase();
+  if (l === "cp949" || l === "ms949" || l === "windows-949" || l === "x-windows-949" || l === "euc-kr") return "euc-kr";
+  if (l === "cp1250") return "windows-1250";
+  if (l === "cp1251") return "windows-1251";
+  if (l === "cp1252") return "windows-1252";
+  if (l === "cp1253") return "windows-1253";
+  if (l === "cp1254") return "windows-1254";
+  if (l === "cp1255") return "windows-1255";
+  if (l === "cp1256") return "windows-1256";
+  if (l === "cp1257") return "windows-1257";
+  if (l === "cp1258") return "windows-1258";
+  if (l === "cp932" || l === "ms932" || l === "sjis" || l === "shift_jis" || l === "shift-jis") return "shift_jis";
+  if (l === "cp936" || l === "ms936" || l === "gb2312" || l === "gbk") return "gb18030";
+  if (l === "cp950" || l === "ms950") return "big5";
+  if (l === "cp874" || l === "tis-620") return "windows-874";
+  return l;
+}
+
+function baseLangCode(lang?: string): string {
+  if (!lang) return "";
+  const raw = lang.trim().toLowerCase().split(/[-_]/)[0];
+  if (raw === "kor" || raw === "korean") return "ko";
+  if (raw === "jpn" || raw === "japanese") return "ja";
+  if (raw === "zho" || raw === "chi" || raw === "chs" || raw === "cht" || raw === "zht" || raw === "zhe" || raw === "zhc") return "zh";
+  if (raw === "rus" || raw === "russian") return "ru";
+  if (raw === "ukr" || raw === "ukrainian") return "uk";
+  if (raw === "bul" || raw === "srp" || raw === "mkd" || raw === "bel") return raw;
+  if (raw === "ara" || raw === "fas" || raw === "per" || raw === "urd") return "ar";
+  if (raw === "heb" || raw === "yid") return "he";
+  if (raw === "ell" || raw === "gre") return "el";
+  if (raw === "tur" || raw === "aze") return "tr";
+  if (raw === "pol" || raw === "ces" || raw === "cze" || raw === "slk" || raw === "slo" || raw === "hun" || raw === "ron" || raw === "rum" || raw === "hrv" || raw === "slv" || raw === "bos" || raw === "sqi" || raw === "alb") return "pl";
+  if (raw === "tha") return "th";
+  if (raw === "vie") return "vi";
+  if (raw === "lit" || raw === "lav" || raw === "est") return "lt";
+  return raw;
+}
+
+function charsetsForLang(lang?: string): string[] {
+  const b = baseLangCode(lang);
+  const raw = (lang || "").toLowerCase();
+  if (b === "ko") return ["euc-kr"];
+  if (b === "ja") return ["shift_jis", "euc-jp"];
+  if (b === "zh") {
+    return /tw|hk|hant|zht|cht|big5/.test(raw) ? ["big5", "gb18030"] : ["gb18030", "big5"];
+  }
+  if (b === "uk") return ["windows-1251", "koi8-u", "koi8-r", "iso-8859-5"];
+  if (b === "ru" || b === "bul" || b === "srp" || b === "mkd" || b === "bel") return ["windows-1251", "koi8-r", "iso-8859-5"];
+  if (b === "ar") return ["windows-1256", "iso-8859-6"];
+  if (b === "he") return ["windows-1255", "iso-8859-8"];
+  if (b === "el") return ["windows-1253", "iso-8859-7"];
+  if (b === "tr") return ["windows-1254", "iso-8859-9"];
+  if (b === "pl") return ["windows-1250", "iso-8859-2"];
+  if (b === "th") return ["windows-874"];
+  if (b === "vi") return ["windows-1258"];
+  if (b === "lt") return ["windows-1257", "iso-8859-13"];
+  return ["windows-1252", "iso-8859-15"];
+}
+
+function tryDecode(bytes: Uint8Array, encoding: string): string | null {
+  if (encoding === "euc-kr") {
+    try {
+      const s = new TextDecoder("euc-kr").decode(bytes);
+      if (s.indexOf("\uFFFD") === -1) return s;
+    } catch {
+      // fall back to pure-JS CP949 table
+    }
+    return decodeCp949Table(bytes);
+  }
+  try {
+    return new TextDecoder(encoding).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+function countReplacementChars(s: string): number {
+  let c = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s.charCodeAt(i) === 0xfffd) c++;
+  }
+  return c;
+}
+
+function cp1252CharToByte(cp: number): number {
+  if (cp <= 0xff) return cp;
+  if (cp === 0x20ac) return 0x80;
+  if (cp === 0x201a) return 0x82;
+  if (cp === 0x0192) return 0x83;
+  if (cp === 0x201e) return 0x84;
+  if (cp === 0x2026) return 0x85;
+  if (cp === 0x2020) return 0x86;
+  if (cp === 0x2021) return 0x87;
+  if (cp === 0x02c6) return 0x88;
+  if (cp === 0x2030) return 0x89;
+  if (cp === 0x0160) return 0x8a;
+  if (cp === 0x2039) return 0x8b;
+  if (cp === 0x0152) return 0x8c;
+  if (cp === 0x017d) return 0x8e;
+  if (cp === 0x2018) return 0x91;
+  if (cp === 0x2019) return 0x92;
+  if (cp === 0x201c) return 0x93;
+  if (cp === 0x201d) return 0x94;
+  if (cp === 0x2022) return 0x95;
+  if (cp === 0x2013) return 0x96;
+  if (cp === 0x2014) return 0x97;
+  if (cp === 0x02dc) return 0x98;
+  if (cp === 0x2122) return 0x99;
+  if (cp === 0x0161) return 0x9a;
+  if (cp === 0x203a) return 0x9b;
+  if (cp === 0x0153) return 0x9c;
+  if (cp === 0x017e) return 0x9e;
+  if (cp === 0x0178) return 0x9f;
+  return -1;
+}
+
+function maybeRepairMojibake(text: string, lang?: string): string {
+  let hasHigh = false;
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) >= 0x80) {
+      hasHigh = true;
+      break;
+    }
+  }
+  if (!hasHigh) return text;
+  const raw = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) {
+    const b = cp1252CharToByte(text.charCodeAt(i));
+    if (b === -1) return text;
+    raw[i] = b;
+  }
+  try {
+    const reUtf8 = new TextDecoder("utf-8", { fatal: true }).decode(raw);
+    if (reUtf8.length < text.length) return reUtf8;
+  } catch {
+    // not double-encoded UTF-8
+  }
+  const b = baseLangCode(lang);
+  if (b === "ko" || b === "ja" || b === "zh" || b === "ru" || b === "ar" || b === "he" || b === "el" || b === "th") {
+    const cs = charsetsForLang(lang)[0];
+    const reLeg = tryDecode(raw, cs);
+    if (reLeg && countReplacementChars(reLeg) === 0 && reLeg.length <= text.length) {
+      return reLeg;
+    }
+  }
+  return text;
+}
+
+function detectBomlessUtf16(bytes: Uint8Array): string | null {
+  const n = Math.min(bytes.length, 400) & ~1;
+  if (n < 8) return null;
+  let even = 0;
+  let odd = 0;
+  for (let i = 0; i < n; i++) {
+    if (bytes[i] === 0) {
+      if (i % 2 === 0) even++;
+      else odd++;
+    }
+  }
+  const half = n / 2;
+  if (odd >= half * 0.3 && even === 0) return new TextDecoder("utf-16le").decode(bytes);
+  if (even >= half * 0.3 && odd === 0) return new TextDecoder("utf-16be").decode(bytes);
+  return null;
+}
+
+/**
+ * Decodes subtitle bytes cleanly across all world languages:
+ * UTF-16 BOM, BOM-less UTF-16, strict UTF-8 (with BOM stripped) + mojibake repair,
+ * optional `?senc=` hint, language-profiled legacy encodings, and pure-JS CP949 table fallback.
+ */
+export function decodeSubtitleBytes(bytes: Uint8Array, lang?: string, sencHint?: string): string {
+  if (bytes.length === 0) return "";
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder("utf-16le").decode(bytes.subarray(2)).replace(/^\uFEFF/, "");
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder("utf-16be").decode(bytes.subarray(2)).replace(/^\uFEFF/, "");
+  }
+  const body =
+    bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
+      ? bytes.subarray(3)
+      : bytes;
+
+  const u16 = detectBomlessUtf16(body);
+  if (u16 !== null) return u16.replace(/^\uFEFF/, "");
+
+  try {
+    const utf8 = new TextDecoder("utf-8", { fatal: true }).decode(body);
+    return maybeRepairMojibake(utf8, lang).replace(/^\uFEFF/, "");
+  } catch {
+    // Legacy non-UTF-8 subtitle
+  }
+
+  const candidates: string[] = [];
+  if (sencHint) {
+    const mapped = mapCharsetLabel(sencHint);
+    if (mapped !== "utf-8") candidates.push(mapped);
+  }
+  const langCs = charsetsForLang(lang);
+  for (let i = 0; i < langCs.length; i++) {
+    if (candidates.indexOf(langCs[i]) === -1) candidates.push(langCs[i]);
+  }
+  const fallbacks = [
+    "euc-kr", "windows-1252", "shift_jis", "gb18030", "big5",
+    "windows-1251", "windows-1256", "windows-1255", "windows-1253",
+    "windows-1254", "windows-1250", "windows-874", "windows-1258", "windows-1257",
+  ];
+  for (let i = 0; i < fallbacks.length; i++) {
+    if (candidates.indexOf(fallbacks[i]) === -1) candidates.push(fallbacks[i]);
+  }
+
+  let bestText = "";
+  let bestBad = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < candidates.length; i++) {
+    const dec = tryDecode(body, candidates[i]);
+    if (dec === null) continue;
+    const bad = countReplacementChars(dec);
+    if (bad === 0) return dec.replace(/^\uFEFF/, "");
+    if (bad < bestBad) {
+      bestBad = bad;
+      bestText = dec;
+    }
+  }
+  if (bestText) return bestText.replace(/^\uFEFF/, "");
+  return new TextDecoder("latin1").decode(body).replace(/^\uFEFF/, "");
 }
 
 function parseTimestamp(raw: string): number {
@@ -167,9 +430,30 @@ export function parseSubtitleText(input: string): SubtitleCue[] {
   return parseSrtOrVtt(input);
 }
 
-/**
- * Finds the active subtitle cue text at a given playback timestamp (binary search).
- */
+export function applyScaleToCues(cues: SubtitleCue[], scale: number): SubtitleCue[] {
+  if (!Number.isFinite(scale) || Math.abs(scale - 1.0) <= 0.005) return cues;
+  return cues.map((c) => {
+    const ns = Math.max(0, c.start * scale);
+    const ne = Math.max(ns + 0.15, c.end * scale);
+    return { start: ns, end: ne, text: c.text };
+  });
+}
+
+export function extractEmbeddedTrackCues(track: TextTrack | null | undefined): SubtitleCue[] {
+  if (!track || !track.cues || track.cues.length === 0) return [];
+  const out: SubtitleCue[] = [];
+  for (let i = 0; i < track.cues.length; i++) {
+    const c = track.cues[i] as any;
+    const start = Number(c.startTime);
+    const end = Number(c.endTime);
+    if (Number.isFinite(start) && Number.isFinite(end) && end > start + 0.08 && end - start <= 25) {
+      out.push({ start, end, text: String(c.text || "") });
+    }
+  }
+  out.sort((a, b) => a.start - b.start);
+  return out;
+}
+
 export function findActiveCues(cues: SubtitleCue[], timeSec: number): string[] {
   if (cues.length === 0) return [];
   let lo = 0;
@@ -190,11 +474,69 @@ export function findActiveCues(cues: SubtitleCue[], timeSec: number): string[] {
   return active;
 }
 
+function mergeIntervalsSec(intervals: Array<{ s: number; e: number }>): { list: Array<{ s: number; e: number }>; total: number } {
+  if (intervals.length === 0) return { list: [], total: 0 };
+  intervals.sort((a, b) => a.s - b.s);
+  const out: Array<{ s: number; e: number }> = [{ s: intervals[0].s, e: intervals[0].e }];
+  for (let i = 1; i < intervals.length; i++) {
+    const cur = intervals[i];
+    const last = out[out.length - 1];
+    if (cur.s <= last.e + 0.02) {
+      if (cur.e > last.e) last.e = cur.e;
+    } else {
+      out.push({ s: cur.s, e: cur.e });
+    }
+  }
+  let total = 0;
+  for (let i = 0; i < out.length; i++) total += out[i].e - out[i].s;
+  return { list: out, total };
+}
+
+function speechF1ScoreSec(
+  refMerged: Array<{ s: number; e: number }>,
+  refTotal: number,
+  refStarts: number[],
+  tgtScaled: Array<{ s: number; e: number }>,
+  offsetSec: number
+): { score: number; f1: number } {
+  if (refMerged.length === 0 || tgtScaled.length === 0) return { score: 0, f1: 0 };
+  const shifted = tgtScaled.map((c) => ({ s: c.s + offsetSec, e: c.e + offsetSec }));
+  const { list: tMerged, total: tTotal } = mergeIntervalsSec(shifted);
+
+  let overlap = 0;
+  let i = 0;
+  let j = 0;
+  while (i < refMerged.length && j < tMerged.length) {
+    const a = refMerged[i];
+    const b = tMerged[j];
+    const s = a.s > b.s ? a.s : b.s;
+    const e = a.e < b.e ? a.e : b.e;
+    if (e > s) overlap += e - s;
+    if (a.e < b.e) i++;
+    else j++;
+  }
+  const f1 = (2 * overlap) / (refTotal + tTotal + 1e-6);
+
+  let startSum = 0;
+  let rIdx = 0;
+  for (let k = 0; k < tgtScaled.length; k++) {
+    const s = tgtScaled[k].s + offsetSec;
+    while (rIdx + 1 < refStarts.length && refStarts[rIdx + 1] < s) rIdx++;
+    let bestErr = Math.abs(s - refStarts[rIdx]);
+    if (rIdx + 1 < refStarts.length) {
+      const nextErr = Math.abs(s - refStarts[rIdx + 1]);
+      if (nextErr < bestErr) bestErr = nextErr;
+    }
+    if (bestErr < 0.45) startSum += 1 - bestErr / 0.45;
+  }
+  const startMatch = startSum / tgtScaled.length;
+  return { score: 0.72 * f1 + 0.28 * startMatch, f1 };
+}
+
 /**
- * Fast pure-JS subtitle-to-subtitle cross-correlation.
- * Matches cue onset times between target and reference subtitles in <50ms.
- * Shift returned is the delay to ADD to target cue timestamps so target aligns with ref:
- *   alignedTargetTime = targetTime + offsetSec
+ * 2-stage Multi-Anchor (start/mid/end) Vote Histogram + Continuous Speech-Interval F1
+ * + PAL<->NTSC framerate ratio detection + 10ms fine polish.
+ * alignedTargetTime = targetTime * scale + offsetSec
  */
 export function computeSubtitleOffset(
   targetCues: SubtitleCue[],
@@ -203,102 +545,155 @@ export function computeSubtitleOffset(
 ): SyncResult {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   if (targetCues.length < 8 || refCues.length < 8) {
-    return { offsetSec: 0, confidence: 0, applied: false, elapsedMs: 0 };
+    return { offsetSec: 0, scale: 1, confidence: 0, applied: false, elapsedMs: 0 };
   }
 
-  // Coarse search: 0.25s bins over [-maxShiftSec, +maxShiftSec]
-  const coarseBin = 0.25;
-  const maxCoarseLag = Math.round(maxShiftSec / coarseBin);
-
-  const refMaxT = refCues[refCues.length - 1].start;
-  const tgtMaxT = targetCues[targetCues.length - 1].start;
-  const spanSec = Math.min(Math.max(refMaxT, tgtMaxT), 4800);
-  const numBins = Math.ceil(spanSec / coarseBin) + 4;
-
-  const refVec = new Float32Array(numBins);
-  const tgtVec = new Float32Array(numBins);
-
-  for (let i = 0; i < refCues.length; i++) {
-    const idx = Math.floor(refCues[i].start / coarseBin);
-    if (idx >= 0 && idx < numBins) {
-      refVec[idx] += 1.0;
-      if (idx + 1 < numBins) refVec[idx + 1] += 0.45;
-      if (idx - 1 >= 0) refVec[idx - 1] += 0.45;
-    }
+  const rList = refCues.slice(0, 600).map((c) => ({ s: c.start, e: c.end }));
+  const tList = targetCues.slice(0, 600).map((c) => ({ s: c.start, e: c.end }));
+  const { list: rMerged, total: rTotal } = mergeIntervalsSec(rList.slice());
+  if (rTotal < 4) {
+    return { offsetSec: 0, scale: 1, confidence: 0, applied: false, elapsedMs: 0 };
   }
-  const refIdxList: number[] = [];
-  const tgtIdxList: number[] = [];
-  for (let i = 0; i < targetCues.length; i++) {
-    const idx = Math.floor(targetCues[i].start / coarseBin);
-    if (idx >= 0 && idx < numBins) {
-      tgtVec[idx] += 1.0;
-      tgtIdxList.push(idx);
-    }
-  }
-  for (let i = 0; i < numBins; i++) {
-    if (refVec[i] > 0) refIdxList.push(i);
-  }
+  const rStarts = rList.map((c) => c.s);
 
-  // Sparse onset cross-correlation: score(lag) = sum_k refVec[tgtIdx[k] + lag]
-  let bestLag = 0;
-  let bestScore = -1;
-  let secondScore = -1;
-  const sampleStep = tgtIdxList.length > 250 ? Math.ceil(tgtIdxList.length / 250) : 1;
-  let sampledCount = 0;
-  for (let k = 0; k < tgtIdxList.length; k += sampleStep) sampledCount++;
+  const scales = [1.0, 25.0 / 23.976, 23.976 / 25.0, 25.0 / 24.0, 24.0 / 25.0];
+  const binSec = 0.1;
+  const numBins = Math.floor((maxShiftSec * 2) / binSec) + 1;
+  const bins = new Float64Array(numBins);
+  const smooth = new Float64Array(numBins);
 
-  for (let lag = -maxCoarseLag; lag <= maxCoarseLag; lag++) {
-    let score = 0;
-    for (let k = 0; k < tgtIdxList.length; k += sampleStep) {
-      const r = tgtIdxList[k] + lag;
-      if (r >= 0 && r < numBins) score += refVec[r];
-    }
-    if (score > bestScore) {
-      secondScore = bestScore;
-      bestScore = score;
-      bestLag = lag;
-    } else if (score > secondScore && Math.abs(lag - bestLag) > 8) {
-      secondScore = score;
-    }
-  }
+  let bestScore = 0;
+  let bestF1 = 0;
+  let bestScale = 1.0;
+  let bestOffset = 0;
+  let bestSecond = 0;
 
-  const coarseOffset = bestLag * coarseBin;
+  for (let si = 0; si < scales.length; si++) {
+    const scale = scales[si];
+    const tScaled = tList.map((c) => {
+      const ns = c.s * scale;
+      const ne = Math.max(ns + 0.1, c.e * scale);
+      return { s: ns, e: ne };
+    });
 
-  // Fine refinement: 0.05s steps in [coarseOffset - 0.6s, coarseOffset + 0.6s]
-  const refTimes = refCues.map((c) => c.start);
-  const tgtTimes = targetCues.slice(0, 400).map((c) => c.start);
-  let fineBestOffset = coarseOffset;
-  let fineBestScore = -1;
-
-  for (let off = coarseOffset - 0.6; off <= coarseOffset + 0.601; off += 0.05) {
-    let hits = 0;
-    let rPtr = 0;
-    for (let i = 0; i < tgtTimes.length; i++) {
-      const t = tgtTimes[i] + off;
-      while (rPtr < refTimes.length && refTimes[rPtr] < t - 0.25) rPtr++;
-      if (rPtr < refTimes.length) {
-        const diff = Math.abs(refTimes[rPtr] - t);
-        if (diff <= 0.25) {
-          hits += 1 - diff / 0.35;
+    bins.fill(0);
+    let rLo = 0;
+    for (let i = 0; i < tScaled.length; i++) {
+      const ts = tScaled[i].s;
+      const te = tScaled[i].e;
+      const tm = (ts + te) * 0.5;
+      while (rLo < rList.length && rList[rLo].s < ts - maxShiftSec - 5) rLo++;
+      for (let j = rLo; j < rList.length && rList[j].s <= ts + maxShiftSec + 5; j++) {
+        const rs = rList[j].s;
+        const re = rList[j].e;
+        const rm = (rs + re) * 0.5;
+        const d1 = rs - ts;
+        if (Math.abs(d1) <= maxShiftSec) {
+          const idx = Math.floor((d1 + maxShiftSec + binSec * 0.5) / binSec);
+          if (idx >= 0 && idx < numBins) bins[idx] += 2.0;
+        }
+        const d2 = rm - tm;
+        if (Math.abs(d2) <= maxShiftSec) {
+          const idx = Math.floor((d2 + maxShiftSec + binSec * 0.5) / binSec);
+          if (idx >= 0 && idx < numBins) bins[idx] += 1.5;
+        }
+        const d3 = re - te;
+        if (Math.abs(d3) <= maxShiftSec) {
+          const idx = Math.floor((d3 + maxShiftSec + binSec * 0.5) / binSec);
+          if (idx >= 0 && idx < numBins) bins[idx] += 1.0;
         }
       }
     }
-    if (hits > fineBestScore) {
-      fineBestScore = hits;
-      fineBestOffset = off;
+
+    for (let i = 0; i < numBins; i++) {
+      let v = bins[i];
+      if (i >= 1) v += 0.75 * bins[i - 1];
+      if (i + 1 < numBins) v += 0.75 * bins[i + 1];
+      if (i >= 2) v += 0.25 * bins[i - 2];
+      if (i + 2 < numBins) v += 0.25 * bins[i + 2];
+      smooth[i] = v;
+    }
+
+    const peaks: Array<{ d: number; v: number }> = [];
+    for (let i = 1; i < numBins - 1; i++) {
+      if (smooth[i] > 2.0 && smooth[i] >= smooth[i - 1] && smooth[i] >= smooth[i + 1]) {
+        peaks.push({ d: i * binSec - maxShiftSec, v: smooth[i] });
+      }
+    }
+    peaks.sort((a, b) => b.v - a.v);
+
+    const candidates: number[] = [];
+    for (let i = 0; i < peaks.length; i++) {
+      const d = peaks[i].d;
+      if (!candidates.some((c) => Math.abs(c - d) < 1.2)) {
+        candidates.push(d);
+        if (candidates.length >= 6) break;
+      }
+    }
+    if (si === 0 && !candidates.some((c) => Math.abs(c) < 1.2)) candidates.push(0);
+
+    const evals: Array<{ d: number; sc: number; f1: number }> = [];
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const cand = candidates[ci];
+      let locSc = -1;
+      let locF1 = 0;
+      let locD = cand;
+      for (let step = -8; step <= 8; step++) {
+        const d = cand + step * 0.05;
+        const r = speechF1ScoreSec(rMerged, rTotal, rStarts, tScaled, d);
+        if (r.score > locSc) {
+          locSc = r.score;
+          locF1 = r.f1;
+          locD = d;
+        }
+      }
+      const base = locD;
+      for (let step = -4; step <= 4; step++) {
+        const d = base + step * 0.01;
+        const r = speechF1ScoreSec(rMerged, rTotal, rStarts, tScaled, d);
+        if (r.score > locSc) {
+          locSc = r.score;
+          locF1 = r.f1;
+          locD = d;
+        }
+      }
+      evals.push({ d: locD, sc: locSc, f1: locF1 });
+    }
+
+    evals.sort((a, b) => b.sc - a.sc);
+    if (evals.length > 0) {
+      const top = evals[0];
+      const runner = evals.slice(1).find((e) => Math.abs(e.d - top.d) >= 1.5);
+      const second = runner ? runner.sc : 0;
+      if (top.sc > bestScore) {
+        bestScore = top.sc;
+        bestF1 = top.f1;
+        bestScale = scale;
+        bestOffset = top.d;
+        bestSecond = second;
+      }
+    }
+
+    // Early-exit when native 1.0x scale already yields a strong unambiguous lock (5x faster)
+    if (si === 0 && bestF1 >= 0.78 && bestScore >= 0.80) {
+      const r1 = bestScore / Math.max(bestSecond, 0.05);
+      if (r1 >= 1.15) break;
     }
   }
 
-  const normRatio = sampledCount > 0 ? bestScore / sampledCount : 0;
-  const peakContrast = secondScore > 0 ? bestScore / secondScore : bestScore > 0 ? 2.5 : 0;
-  const confidence = Math.max(0, Math.min(1, normRatio * 0.6 + Math.min(1, (peakContrast - 1) * 0.8) * 0.4));
-  const roundedOffset = Math.round(fineBestOffset * 20) / 20;
+  const ratio = bestScore / Math.max(bestSecond, 0.05);
+  const strongMatch = bestF1 >= 0.70 && bestScore >= 0.72 && ratio >= 1.03;
+  const normalMatch = bestF1 >= 0.38 && bestScore >= 0.42 && ratio >= 1.15;
+  const scaleChanged = Math.abs(bestScale - 1.0) > 0.005;
+  const offsetChanged = Math.abs(bestOffset) >= 0.3;
+  const roundedOffset = Math.round(bestOffset * 100) / 100;
   const elapsedMs = Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
 
   return {
     offsetSec: roundedOffset,
-    confidence: Number(confidence.toFixed(2)),
-    applied: confidence >= 0.35 && Math.abs(roundedOffset) <= maxShiftSec,
+    scale: bestScale,
+    confidence: Number(Math.max(0, Math.min(1, bestScore)).toFixed(2)),
+    applied: (strongMatch || normalMatch) && (scaleChanged || offsetChanged),
     elapsedMs,
   };
 }
