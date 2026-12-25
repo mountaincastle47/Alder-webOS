@@ -71,6 +71,7 @@ import {
   autoOutroWindowMs,
   fetchIntroDbSegments,
   mergeTimelineMarkers,
+  shouldAutoSkipIntro,
   shouldAutoSkipOutro,
 } from "./services/timelineMarkers";
 import { focusInitialInScope, installGlobalTvNav } from "./services/tvNav";
@@ -162,6 +163,8 @@ export const App: React.FC = () => {
   const timeUpdateUiRef = useRef(0);
   const progressSavedAtRef = useRef(0);
   const eofHandledRef = useRef(false);
+  const introDbResolvedRef = useRef(false);
+  const introAutoFallbackDoneRef = useRef(false);
   const outroAutoSkippedRef = useRef(false);
   const introAutoSkippedRef = useRef<Set<number>>(new Set());
   const startSeekAppliedRef = useRef(false);
@@ -705,6 +708,8 @@ export const App: React.FC = () => {
       setNotifySkipText("");
       setNextEpPreview(null);
       eofHandledRef.current = false;
+      introDbResolvedRef.current = false;
+      introAutoFallbackDoneRef.current = false;
       outroAutoSkippedRef.current = false;
       introAutoSkippedRef.current = new Set();
       startSeekAppliedRef.current = false;
@@ -715,9 +720,15 @@ export const App: React.FC = () => {
       const parsed = parseVideoId(videoId);
       fetchIntroDbSegments(item.id, parsed.season, parsed.episode)
         .then((res) => {
+          if (sessionRef.current?.videoId !== videoId) return;
           setMarkers(mergeTimelineMarkers([], res.segments, res.outroAtMs, 0));
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          if (sessionRef.current?.videoId === videoId) {
+            introDbResolvedRef.current = true;
+          }
+        });
 
       if (item.type === "series") {
         fetchMeta(addons, item.type, item.id)
@@ -989,9 +1000,19 @@ export const App: React.FC = () => {
       // Check intro / outro markers
       const curMs = cur * 1000;
       const durMs = dur * 1000;
+      const s = activeProfile?.settings;
       const curMarker = markers.find(
         (m) => (m.type === "intro" || m.type === "recap" || m.type === "credits") && curMs >= m.timeMs && curMs < (m.endMs || m.timeMs + 90000)
       );
+      const hasVerifiedIntro = markers.some((m) => (m.type === "intro" || m.type === "recap") && m.endMs);
+      const introDecision = shouldAutoSkipIntro({
+        alwaysSkip: Boolean(s?.autoSkipIntro),
+        bingeSkip: s?.autoSkipBinge !== false,
+        isBinge: Boolean(sessionRef.current?.isBinge),
+        mode: s?.autoSkipMode ?? "verified_only",
+        hasVerifiedIntro,
+      });
+
       if (curMarker) {
         activeMarkerRef.current = curMarker;
         const lbl =
@@ -1002,10 +1023,8 @@ export const App: React.FC = () => {
             : t("player.skip_intro");
         setNotifySkipText(lbl);
 
-        const s = activeProfile?.settings;
-        const wantAutoIntro = Boolean(s?.autoSkipIntro) || (Boolean(s?.autoSkipBinge !== false) && Boolean(sessionRef.current?.isBinge));
         if (
-          wantAutoIntro &&
+          introDecision === "verified" &&
           (curMarker.type === "intro" || curMarker.type === "recap") &&
           curMarker.endMs &&
           !introAutoSkippedRef.current.has(curMarker.timeMs)
@@ -1019,32 +1038,45 @@ export const App: React.FC = () => {
         setNotifySkipText("");
       }
 
+      if (
+        introDecision === "auto" &&
+        introDbResolvedRef.current &&
+        !introAutoFallbackDoneRef.current &&
+        dur > 180 &&
+        cur >= 3 &&
+        cur <= 20
+      ) {
+        introAutoFallbackDoneRef.current = true;
+        vid.currentTime = Math.min(cur + 85, Math.max(0, dur - 5));
+      }
+
       // Auto-skip outro if enabled
-      const s = activeProfile?.settings;
       const verifiedOutro = markers.find((m) => m.type === "credits");
       const autoOutroDurMs = autoOutroWindowMs(durMs);
-      const inOutroWindow =
-        durMs > 120000 &&
-        ((verifiedOutro && curMs >= verifiedOutro.timeMs) ||
-          (autoOutroDurMs > 0 && curMs >= durMs - autoOutroDurMs));
+      const outroDecision =
+        !outroAutoSkippedRef.current && nextEpPreview && durMs > 180000 && s
+          ? shouldAutoSkipOutro({
+              alwaysSkip: Boolean(s.autoSkipOutro),
+              bingeSkip: s.autoSkipOutroBinge !== false,
+              isBinge: Boolean(sessionRef.current?.isBinge),
+              mode: s.autoSkipOutroMode ?? "verified_only",
+              hasVerifiedOutro: Boolean(verifiedOutro),
+              hasNextEpisode: Boolean(nextEpPreview),
+            })
+          : "none";
 
       if (
-        !outroAutoSkippedRef.current &&
-        nextEpPreview &&
-        inOutroWindow &&
-        s &&
-        shouldAutoSkipOutro({
-          alwaysSkip: Boolean(s.autoSkipOutro),
-          bingeSkip: s.autoSkipOutroBinge !== false,
-          isBinge: Boolean(sessionRef.current?.isBinge),
-          mode: s.autoSkipOutroMode ?? "verified_only",
-          hasVerifiedOutro: Boolean(verifiedOutro),
-          hasNextEpisode: Boolean(nextEpPreview),
-        }) !== "none"
+        (outroDecision === "verified" && verifiedOutro && curMs >= verifiedOutro.timeMs) ||
+        (outroDecision === "auto" && introDbResolvedRef.current && autoOutroDurMs > 0 && curMs >= durMs - autoOutroDurMs)
       ) {
         outroAutoSkippedRef.current = true;
         void handlePlayNextEpisode();
-      } else if (!curMarker && inOutroWindow) {
+      } else if (
+        !curMarker &&
+        durMs > 120000 &&
+        ((verifiedOutro && curMs >= verifiedOutro.timeMs) ||
+          (autoOutroDurMs > 0 && curMs >= durMs - autoOutroDurMs))
+      ) {
         setNotifySkipText(nextEpPreview ? t("player.next_episode") : t("player.skip_credits"));
       }
 

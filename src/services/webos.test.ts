@@ -23,6 +23,7 @@ import {
   getCachedSyncOffset,
   parseSmi,
   parseSrtOrVtt,
+  sanitizeSrtOrVtt,
   parseSubtitleText,
   setCachedSyncOffset,
 } from "./subtitleSync";
@@ -406,5 +407,16 @@ describe("Complete Korean (한국어) i18n anti-leakage & P2P toggle tests", () 
     for (const val of [...Object.values(TRANSLATIONS.en), ...Object.values(TRANSLATIONS.ko)]) {
       expect(val.includes("+85"), `Forbidden +85 shortcut text found: ${val}`).toBe(false);
     }
+  });
+
+  it("sanitizes glued inline timestamps and malformed arrows in SRT/VTT subtitles", () => {
+    const glued = "476\n00:38:05,766 --> 00:38:08,401\n묻지도 마십쇼00:39:09,664 --> 00:39:13,133기다려봐\n";
+    const fixed = sanitizeSrtOrVtt(glued);
+    expect(fixed).toContain("묻지도 마십쇼\n\n00:39:09,664 --> 00:39:13,133\n기다려봐");
+
+    const parsed = parseSrtOrVtt("1\n42:00.1 >>> 42:02.1\nHello world\n");
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].text).toBe("Hello world");
+    expect(parsed[0].start).toBeCloseTo(2520.1, 1);
   });
 });

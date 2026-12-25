@@ -342,11 +342,88 @@ function parseTimestamp(raw: string): number {
   return parseFloat(clean) || 0;
 }
 
+function formatSrtTs(sec: number): string {
+  const safe = Math.max(0, Math.round(sec * 1000));
+  const h = Math.floor(safe / 3_600_000);
+  const m = Math.floor((safe % 3_600_000) / 60_000);
+  const s = Math.floor((safe % 60_000) / 1_000);
+  const ms = safe % 1_000;
+  return (
+    String(h).padStart(2, "0") +
+    ":" +
+    String(m).padStart(2, "0") +
+    ":" +
+    String(s).padStart(2, "0") +
+    "," +
+    String(ms).padStart(3, "0")
+  );
+}
+
+const INLINE_TIMING_RE = /((?:\d{1,2}:)?\d{1,2}:\d{2}[,.]\d{1,3})\s*(?:--->|-->|>>>|->|=>)\s*((?:\d{1,2}:)?\d{1,2}:\d{2}[,.]\d{1,3})/g;
+
+export function sanitizeSrtOrVtt(input: string): string {
+  const normalized = input.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const lines = normalized.split("\n");
+  const out: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i];
+    INLINE_TIMING_RE.lastIndex = 0;
+    let m = INLINE_TIMING_RE.exec(rawLine);
+    if (!m) {
+      out.push(rawLine);
+      continue;
+    }
+
+    let cursor = 0;
+    let firstPrefix = "";
+    let lastTimingIdx = -1;
+    let matchCount = 0;
+    while (m) {
+      const prefix = rawLine.slice(cursor, m.index).trim();
+      if (matchCount === 0) firstPrefix = prefix;
+      matchCount++;
+      const s = parseTimestamp(m[1]);
+      const e = Math.max(s, parseTimestamp(m[2]));
+      const timingLine = `${formatSrtTs(s)} --> ${formatSrtTs(e)}`;
+      if (prefix) {
+        out.push(prefix);
+        out.push("");
+      } else if (out.length > 0) {
+        const prev = out[out.length - 1].trim();
+        if (prev && !/^\d+$/.test(prev)) {
+          out.push("");
+        }
+      }
+      lastTimingIdx = out.length;
+      out.push(timingLine);
+      cursor = m.index + m[0].length;
+      m = INLINE_TIMING_RE.exec(rawLine);
+    }
+    const tail = rawLine.slice(cursor).trim();
+    if (tail) {
+      if (
+        matchCount === 1 &&
+        !firstPrefix &&
+        lastTimingIdx !== -1 &&
+        /^(?:(?:align|position|line|size|vertical|region):\S+\s*)+$/i.test(tail)
+      ) {
+        out[lastTimingIdx] = `${out[lastTimingIdx]} ${tail}`;
+      } else {
+        out.push(tail);
+      }
+    }
+  }
+
+  return out.join("\n");
+}
+
 function cleanCueText(raw: string): string {
   return raw
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<[^>]+>/g, "")
     .replace(/\{\\[^}]+\}/g, "")
+    .replace(INLINE_TIMING_RE, "")
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
@@ -358,7 +435,7 @@ function cleanCueText(raw: string): string {
 }
 
 export function parseSrtOrVtt(input: string): SubtitleCue[] {
-  const text = input.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const text = sanitizeSrtOrVtt(input);
   const blocks = text.split(/\n\s*\n/);
   const cues: SubtitleCue[] = [];
 
