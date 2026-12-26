@@ -63,6 +63,7 @@ interface Props {
   embeddedTextTracks: EmbeddedTrackInfo[];
   markers: TimelineMarker[];
   notifySkipText: string;
+  showNextEpCard?: boolean;
   failoverBanner: string | null;
   nextEpisodeTitle?: string;
   playbackError: string | null;
@@ -86,6 +87,7 @@ interface Props {
   onSubColorChange: (color: string) => void;
   onSpeedChange: (speed: number) => void;
   onSkipActiveMarker: () => void;
+  onDismissSkipPrompt?: () => void;
   onPlayNextEpisode?: () => void;
 }
 
@@ -130,6 +132,7 @@ export const PlayerOverlay: React.FC<Props> = ({
   embeddedTextTracks,
   markers,
   notifySkipText,
+  showNextEpCard,
   failoverBanner,
   nextEpisodeTitle,
   playbackError,
@@ -153,6 +156,7 @@ export const PlayerOverlay: React.FC<Props> = ({
   onSubColorChange,
   onSpeedChange,
   onSkipActiveMarker,
+  onDismissSkipPrompt,
   onPlayNextEpisode,
 }) => {
   const { lang, t, tLangName, formatClock } = useI18n();
@@ -235,6 +239,8 @@ export const PlayerOverlay: React.FC<Props> = ({
       if (isBackKey(e)) {
         if (drawer !== "none") {
           setDrawer("none");
+        } else if (!hudVisible && (notifySkipText || showNextEpCard)) {
+          if (onDismissSkipPrompt) onDismissSkipPrompt();
         } else if (hudVisible) {
           setHudVisible(false);
         } else {
@@ -289,8 +295,14 @@ export const PlayerOverlay: React.FC<Props> = ({
         }, 30);
         e.preventDefault();
       } else if (!hudVisible && (e.key === "Enter" || e.keyCode === WEBOS_KEY.ENTER)) {
-        wakeHud();
-        onTogglePause();
+        if (notifySkipText) {
+          onSkipActiveMarker();
+        } else if (showNextEpCard && onPlayNextEpisode) {
+          onPlayNextEpisode();
+        } else {
+          wakeHud();
+          onTogglePause();
+        }
         e.preventDefault();
       } else if (hudVisible && dir) {
         // Visible HUD: let global spatial D-pad navigate between HUD buttons cleanly
@@ -299,7 +311,7 @@ export const PlayerOverlay: React.FC<Props> = ({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [drawer, hudVisible, paused, timePos, duration, notifySkipText, onBack, onTogglePause, onSeek, onSkipActiveMarker]);
+  }, [drawer, hudVisible, paused, timePos, duration, notifySkipText, showNextEpCard, onBack, onTogglePause, onSeek, onSkipActiveMarker, onDismissSkipPrompt, onPlayNextEpisode]);
 
   const activeCueLines = useMemo(() => {
     if (activeSubCues.length === 0) return [];
@@ -346,8 +358,7 @@ export const PlayerOverlay: React.FC<Props> = ({
   const remainingSec = Math.max(0, duration - timePos);
   const endClock = new Date(nowClock.getTime() + remainingSec * 1000);
   const curStream = streams[currentStreamIdx];
-
-  const showNextEpCard = Boolean(nextEpisodeTitle && duration > 120 && remainingSec <= 90 && remainingSec > 0);
+  const nextEpCardVisible = Boolean(showNextEpCard && nextEpisodeTitle && !notifySkipText);
 
   const formatWarning = (s: RankedStream): string | null => {
     if (!s.codecWarningCode) return null;
@@ -450,22 +461,52 @@ export const PlayerOverlay: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Skip Intro / Outro Pill */}
+      {/* Skip Intro / Outro Pill (auto-hides after 6s; × or Back dismisses immediately) */}
       {notifySkipText && (
-        <button className="skip-pill" onClick={onSkipActiveMarker}>
-          <SkipForward size={16} style={{ marginRight: 8 }} />
-          {notifySkipText}
-        </button>
+        <div className="skip-pill-wrap">
+          <button className="skip-pill" onClick={onSkipActiveMarker}>
+            <SkipForward size={16} style={{ marginRight: 8 }} />
+            {notifySkipText}
+          </button>
+          {onDismissSkipPrompt && (
+            <button
+              className="skip-pill-dismiss"
+              aria-label={t("common.close")}
+              title={t("common.close")}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDismissSkipPrompt();
+              }}
+            >
+              <X size={16} />
+            </button>
+          )}
+        </div>
       )}
 
-      {/* Next Episode Card */}
-      {showNextEpCard && onPlayNextEpisode && (
-        <button className="next-ep-card" onClick={onPlayNextEpisode}>
-          <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: 1, opacity: 0.7 }}>
-            {t("player.up_next")}
-          </div>
-          <div style={{ fontSize: 15, fontWeight: 600, marginTop: 4 }}>{nextEpisodeTitle}</div>
-        </button>
+      {/* Next Episode Card (auto-hides after 8s; mutually exclusive with skip pill) */}
+      {nextEpCardVisible && onPlayNextEpisode && (
+        <div className="next-ep-card-wrap">
+          <button className="next-ep-card" onClick={onPlayNextEpisode}>
+            <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: 1, opacity: 0.7 }}>
+              {t("player.up_next")}
+            </div>
+            <div style={{ fontSize: 15, fontWeight: 600, marginTop: 4 }}>{nextEpisodeTitle}</div>
+          </button>
+          {onDismissSkipPrompt && (
+            <button
+              className="next-ep-dismiss"
+              aria-label={t("common.close")}
+              title={t("common.close")}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDismissSkipPrompt();
+              }}
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
       )}
 
       {/* Top HUD — Alder calm minimalist bar */}

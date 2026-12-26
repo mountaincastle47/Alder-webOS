@@ -78,10 +78,16 @@ import {
 import { checkForUpdate } from "./services/updater";
 import {
   autoOutroWindowMs,
+  createSkipPromptState,
+  dismissSkipPrompt,
   fetchIntroDbSegments,
   mergeTimelineMarkers,
+  NEXT_EP_CARD_DURATION_MS,
+  resetSkipPromptOnSeek,
   shouldAutoSkipIntro,
   shouldAutoSkipOutro,
+  SKIP_PROMPT_DURATION_MS,
+  stepSkipPrompt,
 } from "./services/timelineMarkers";
 import { focusInitialInScope, installGlobalTvNav } from "./services/tvNav";
 import type {
@@ -161,6 +167,7 @@ export const App: React.FC = () => {
 
   const [markers, setMarkers] = useState<TimelineMarker[]>([]);
   const [notifySkipText, setNotifySkipText] = useState("");
+  const [showNextEpCard, setShowNextEpCard] = useState(false);
   const [failoverBanner, setFailoverBanner] = useState<string | null>(null);
   const [lowerQualityOfferIdx, setLowerQualityOfferIdx] = useState<number | null>(null);
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
@@ -177,6 +184,8 @@ export const App: React.FC = () => {
   const introAutoFallbackDoneRef = useRef(false);
   const outroAutoSkippedRef = useRef(false);
   const introAutoSkippedRef = useRef<Set<number>>(new Set());
+  const skipPromptStateRef = useRef(createSkipPromptState());
+  const activeSkipPromptKeyRef = useRef<string | null>(null);
   const startSeekAppliedRef = useRef(false);
   const bufferTimestampsRef = useRef<number[]>([]);
   const activeSubAutoSyncedRef = useRef(false);
@@ -919,7 +928,10 @@ export const App: React.FC = () => {
       setSubAutoSyncStatus("");
       setMarkers([]);
       setNotifySkipText("");
+      setShowNextEpCard(false);
       setNextEpPreview(null);
+      resetSkipPromptOnSeek(skipPromptStateRef.current);
+      activeSkipPromptKeyRef.current = null;
       eofHandledRef.current = false;
       introDbResolvedRef.current = false;
       introAutoFallbackDoneRef.current = false;
@@ -1215,13 +1227,21 @@ export const App: React.FC = () => {
         }
       }
 
-      // Check intro / outro markers
+      // Check intro / outro markers with pause-aware auto-hide (6s skip / 8s next-ep) and zero overlap
       const curMs = cur * 1000;
       const durMs = dur * 1000;
       const s = activeProfile?.settings;
-      const curMarker = markers.find(
-        (m) => (m.type === "intro" || m.type === "recap" || m.type === "credits") && curMs >= m.timeMs && curMs < (m.endMs || m.timeMs + 90000)
-      );
+      const curMarker = markers.find((m) => {
+        if (m.type === "intro" || m.type === "recap") {
+          const endMs = m.endMs || m.timeMs + 90000;
+          return curMs >= m.timeMs && curMs < endMs - 1500;
+        }
+        if (m.type === "credits") {
+          const endMs = m.endMs || durMs || m.timeMs + 90000;
+          return curMs >= m.timeMs && curMs < endMs;
+        }
+        return false;
+      });
       const hasVerifiedIntro = markers.some((m) => (m.type === "intro" || m.type === "recap") && m.endMs);
       const introDecision = shouldAutoSkipIntro({
         alwaysSkip: Boolean(s?.autoSkipIntro),
@@ -1231,32 +1251,16 @@ export const App: React.FC = () => {
         hasVerifiedIntro,
       });
 
-      if (curMarker) {
-        activeMarkerRef.current = curMarker;
-        const lbl =
-          curMarker.type === "credits"
-            ? t("player.skip_credits")
-            : curMarker.type === "recap"
-            ? t("player.skip_recap")
-            : t("player.skip_intro");
-        setNotifySkipText(lbl);
-
-        if (
-          introDecision === "verified" &&
-          (curMarker.type === "intro" || curMarker.type === "recap") &&
-          curMarker.endMs &&
-          !introAutoSkippedRef.current.has(curMarker.timeMs)
-        ) {
-          introAutoSkippedRef.current.add(curMarker.timeMs);
-          vid.currentTime = curMarker.endMs / 1000;
-          setNotifySkipText("");
-        }
-      } else {
-        activeMarkerRef.current = null;
-        setNotifySkipText("");
-      }
-
       if (
+        curMarker &&
+        introDecision === "verified" &&
+        (curMarker.type === "intro" || curMarker.type === "recap") &&
+        curMarker.endMs &&
+        !introAutoSkippedRef.current.has(curMarker.timeMs)
+      ) {
+        introAutoSkippedRef.current.add(curMarker.timeMs);
+        vid.currentTime = curMarker.endMs / 1000;
+      } else if (
         introDecision === "auto" &&
         introDbResolvedRef.current &&
         !introAutoFallbackDoneRef.current &&
@@ -1289,13 +1293,49 @@ export const App: React.FC = () => {
       ) {
         outroAutoSkippedRef.current = true;
         void handlePlayNextEpisode();
-      } else if (
-        !curMarker &&
-        durMs > 120000 &&
-        ((verifiedOutro && curMs >= verifiedOutro.timeMs) ||
-          (autoOutroDurMs > 0 && curMs >= durMs - autoOutroDurMs))
-      ) {
-        setNotifySkipText(nextEpPreview ? t("player.next_episode") : t("player.skip_credits"));
+      } else {
+        let candidateKey: string | null = null;
+        let candidateKind: "none" | "skip" | "next_ep" = "none";
+        let candidateLabel = "";
+        let candidateDurationMs = SKIP_PROMPT_DURATION_MS;
+
+        if (curMarker && (curMarker.type === "intro" || curMarker.type === "recap")) {
+          activeMarkerRef.current = curMarker;
+          candidateKey = `${curMarker.type}:${curMarker.timeMs}`;
+          candidateKind = "skip";
+          candidateLabel = curMarker.type === "recap" ? t("player.skip_recap") : t("player.skip_intro");
+          candidateDurationMs = SKIP_PROMPT_DURATION_MS;
+        } else if (
+          (curMarker && curMarker.type === "credits") ||
+          (durMs > 120000 &&
+            ((verifiedOutro && curMs >= verifiedOutro.timeMs) ||
+              (autoOutroDurMs > 0 && curMs >= durMs - autoOutroDurMs)))
+        ) {
+          activeMarkerRef.current = curMarker || verifiedOutro || null;
+          if (nextEpPreview) {
+            candidateKey = `next_ep:${sessionRef.current?.videoId || ""}`;
+            candidateKind = "next_ep";
+            candidateDurationMs = NEXT_EP_CARD_DURATION_MS;
+          } else {
+            candidateKey = `credits:${(curMarker || verifiedOutro)?.timeMs || Math.round(durMs - autoOutroDurMs)}`;
+            candidateKind = "skip";
+            candidateLabel = t("player.skip_credits");
+            candidateDurationMs = SKIP_PROMPT_DURATION_MS;
+          }
+        } else {
+          activeMarkerRef.current = null;
+        }
+
+        activeSkipPromptKeyRef.current = candidateKey;
+        const visible = stepSkipPrompt(
+          skipPromptStateRef.current,
+          candidateKey,
+          !vid.paused,
+          Date.now(),
+          candidateDurationMs
+        );
+        setNotifySkipText(candidateKind === "skip" && visible ? candidateLabel : "");
+        setShowNextEpCard(candidateKind === "next_ep" && visible);
       }
 
       // Save progress every 10s
@@ -1820,6 +1860,7 @@ export const App: React.FC = () => {
           embeddedTextTracks={embeddedTextTracks}
           markers={markers}
           notifySkipText={notifySkipText}
+          showNextEpCard={showNextEpCard}
           failoverBanner={failoverBanner}
           nextEpisodeTitle={nextEpPreview?.label}
           playbackError={playbackError}
@@ -1833,8 +1874,14 @@ export const App: React.FC = () => {
           onSeek={(sec) => {
             const vid = videoRef.current;
             if (!vid) return;
+            resetSkipPromptOnSeek(skipPromptStateRef.current);
             vid.currentTime = Math.max(0, sec);
             setTimePos(vid.currentTime);
+          }}
+          onDismissSkipPrompt={() => {
+            dismissSkipPrompt(skipPromptStateRef.current, activeSkipPromptKeyRef.current);
+            setNotifySkipText("");
+            setShowNextEpCard(false);
           }}
           onToggleMute={() => {
             const vid = videoRef.current;
@@ -1949,9 +1996,11 @@ export const App: React.FC = () => {
           onSkipActiveMarker={() => {
             const vid = videoRef.current;
             const mk = activeMarkerRef.current;
+            dismissSkipPrompt(skipPromptStateRef.current, activeSkipPromptKeyRef.current);
+            setNotifySkipText("");
+            setShowNextEpCard(false);
             if (mk && mk.endMs && vid) {
               vid.currentTime = mk.endMs / 1000;
-              setNotifySkipText("");
             } else if (nextEpPreview) {
               void handlePlayNextEpisode();
             }

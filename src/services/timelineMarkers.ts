@@ -143,6 +143,91 @@ export function shouldAutoSkipOutro(opts: {
   return opts.mode === "verified_and_auto" ? "auto" : "none";
 }
 
+export const SKIP_PROMPT_DURATION_MS = 6000;
+export const NEXT_EP_CARD_DURATION_MS = 8000;
+
+export interface SkipPromptState {
+  activeKey: string | null;
+  elapsedMs: number;
+  lastTickMs: number | null;
+  dismissedKeys: { [key: string]: boolean };
+}
+
+export function createSkipPromptState(): SkipPromptState {
+  return {
+    activeKey: null,
+    elapsedMs: 0,
+    lastTickMs: null,
+    dismissedKeys: {},
+  };
+}
+
+/**
+ * Pause-aware skip/next-ep prompt countdown (Chromium 79 / ES2015 safe).
+ * Returns true if the prompt for [key] should currently be visible.
+ */
+export function stepSkipPrompt(
+  state: SkipPromptState,
+  key: string | null,
+  playing: boolean,
+  nowMs: number,
+  durationMs: number = SKIP_PROMPT_DURATION_MS
+): boolean {
+  if (!key) {
+    state.activeKey = null;
+    state.elapsedMs = 0;
+    state.lastTickMs = null;
+    return false;
+  }
+  if (state.dismissedKeys[key]) {
+    if (state.activeKey === key) {
+      state.activeKey = null;
+      state.elapsedMs = 0;
+      state.lastTickMs = null;
+    }
+    return false;
+  }
+  if (state.activeKey !== key) {
+    state.activeKey = key;
+    state.elapsedMs = 0;
+    state.lastTickMs = nowMs;
+    return true;
+  }
+  if (playing && state.lastTickMs !== null) {
+    const dt = nowMs - state.lastTickMs;
+    if (dt > 0) {
+      state.elapsedMs += Math.min(dt, 1000);
+    }
+  }
+  state.lastTickMs = nowMs;
+  if (state.elapsedMs >= durationMs) {
+    state.dismissedKeys[key] = true;
+    state.activeKey = null;
+    state.elapsedMs = 0;
+    state.lastTickMs = null;
+    return false;
+  }
+  return true;
+}
+
+export function dismissSkipPrompt(state: SkipPromptState, key: string | null): void {
+  if (key) {
+    state.dismissedKeys[key] = true;
+  }
+  if (!key || state.activeKey === key) {
+    state.activeKey = null;
+    state.elapsedMs = 0;
+    state.lastTickMs = null;
+  }
+}
+
+export function resetSkipPromptOnSeek(state: SkipPromptState): void {
+  state.activeKey = null;
+  state.elapsedMs = 0;
+  state.lastTickMs = null;
+  state.dismissedKeys = {};
+}
+
 export function findActiveSkippableMarker(
   markers: TimelineMarker[],
   timeMs: number

@@ -38,7 +38,16 @@ import {
   parseSubtitleText,
   setCachedSyncOffset,
 } from "./subtitleSync";
-import { shouldAutoSkipIntro, shouldAutoSkipOutro } from "./timelineMarkers";
+import {
+  createSkipPromptState,
+  dismissSkipPrompt,
+  NEXT_EP_CARD_DURATION_MS,
+  resetSkipPromptOnSeek,
+  shouldAutoSkipIntro,
+  shouldAutoSkipOutro,
+  SKIP_PROMPT_DURATION_MS,
+  stepSkipPrompt,
+} from "./timelineMarkers";
 import {
   formatLocalizedClock,
   formatMessage,
@@ -345,6 +354,34 @@ describe("Preferred subtitle filtering, priority auto-load, resume & skip logic"
     expect(shouldAutoSkipIntro({ alwaysSkip: true, bingeSkip: false, isBinge: false, mode: "verified_and_auto", hasVerifiedIntro: false })).toBe("auto");
     expect(shouldAutoSkipOutro({ alwaysSkip: true, hasVerifiedOutro: true, hasNextEpisode: false })).toBe("none");
     expect(shouldAutoSkipOutro({ alwaysSkip: true, hasVerifiedOutro: true, hasNextEpisode: true })).toBe("verified");
+  });
+
+  it("auto-hides skip prompts after 6s, next-ep cards after 8s, pauses countdown when paused, and resets on seek", () => {
+    const s = createSkipPromptState();
+    expect(SKIP_PROMPT_DURATION_MS).toBe(6000);
+    expect(NEXT_EP_CARD_DURATION_MS).toBe(8000);
+
+    expect(stepSkipPrompt(s, "intro:500", true, 0)).toBe(true);
+    for (let t = 1000; t <= 5000; t += 1000) {
+      expect(stepSkipPrompt(s, "intro:500", true, t)).toBe(true);
+    }
+    // Paused for 10s must not expire
+    for (let t = 6000; t <= 15000; t += 1000) {
+      expect(stepSkipPrompt(s, "intro:500", false, t)).toBe(true);
+    }
+    expect(stepSkipPrompt(s, "intro:500", true, 16000)).toBe(false);
+    expect(stepSkipPrompt(s, "intro:500", true, 17000)).toBe(false);
+
+    expect(stepSkipPrompt(s, "next_ep:ep1", true, 20000, NEXT_EP_CARD_DURATION_MS)).toBe(true);
+    for (let t = 21000; t <= 27000; t += 1000) {
+      expect(stepSkipPrompt(s, "next_ep:ep1", true, t, NEXT_EP_CARD_DURATION_MS)).toBe(true);
+    }
+    expect(stepSkipPrompt(s, "next_ep:ep1", true, 28000, NEXT_EP_CARD_DURATION_MS)).toBe(false);
+
+    resetSkipPromptOnSeek(s);
+    expect(stepSkipPrompt(s, "intro:500", true, 30000)).toBe(true);
+    dismissSkipPrompt(s, "intro:500");
+    expect(stepSkipPrompt(s, "intro:500", true, 31000)).toBe(false);
   });
 });
 

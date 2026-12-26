@@ -136,15 +136,15 @@ if (checkOnly) {
   process.exit(0);
 }
 
-// 3. Generate a real 12-second H.264/AAC MP4 sample clip via ffmpeg for live player testing
+// 3. Generate a real 16-second H.264/AAC MP4 sample clip via ffmpeg for live player + skip auto-hide testing
 const sampleMp4Path = path.join(tmpDir, "alder-test.mp4");
 const ffmpegBin = fs.existsSync("C:\\ffmpeg\\bin\\ffmpeg.exe") ? "C:\\ffmpeg\\bin\\ffmpeg.exe" : "ffmpeg";
 execFileSync(
   ffmpegBin,
   [
     "-y",
-    "-f", "lavfi", "-i", "testsrc=duration=12:size=1280x720:rate=24",
-    "-f", "lavfi", "-i", "sine=frequency=440:duration=12",
+    "-f", "lavfi", "-i", "testsrc=duration=16:size=1280x720:rate=24",
+    "-f", "lavfi", "-i", "sine=frequency=440:duration=16",
     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast",
     "-c:a", "aac", "-b:a", "128k",
     "-movflags", "+faststart",
@@ -153,7 +153,7 @@ execFileSync(
   { stdio: "ignore" }
 );
 const mp4Bytes = fs.readFileSync(sampleMp4Path);
-console.log(`TEST_MP4_READY: ${(mp4Bytes.length / 1024).toFixed(1)} KiB (12s 720p H.264 + AAC)`);
+console.log(`TEST_MP4_READY: ${(mp4Bytes.length / 1024).toFixed(1)} KiB (16s 720p H.264 + AAC)`);
 
 // 4. Prepare reference English SRT and shifted Korean SMI (+4.0s offset for live Auto-Sync test!)
 const enRefSrt = [
@@ -272,6 +272,21 @@ const server = http.createServer(async (req, res) => {
   if (urlPath === "/__luna__/fetch" && req.method === "POST") {
     try {
       const payload = JSON.parse(await readReqBody(req));
+      if (typeof payload.url === "string" && payload.url.includes("api.introdb.app/segments")) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            returnValue: true,
+            status: 200,
+            body: JSON.stringify({
+              intro: { start_sec: 0.5, end_sec: 14.0 },
+            }),
+            contentType: "application/json",
+            headers: {},
+          })
+        );
+        return;
+      }
       extractedService.performHttpFetch(
         {
           url: payload.url,
@@ -317,9 +332,12 @@ const server = http.createServer(async (req, res) => {
         name: "Alder Virtual Test Addon",
         description: "Local MP4 + P2P + Korean SMI Auto-Sync test addon",
         resources: ["catalog", "meta", "stream", "subtitles"],
-        types: ["movie"],
+        types: ["movie", "series"],
         idPrefixes: ["tt9999"],
-        catalogs: [{ type: "movie", id: "virtual_test", name: "Virtual Test Films" }],
+        catalogs: [
+          { type: "movie", id: "virtual_test", name: "Virtual Test Films" },
+          { type: "series", id: "virtual_test_series", name: "Virtual Test Series" },
+        ],
       })
     );
     return;
@@ -340,6 +358,77 @@ const server = http.createServer(async (req, res) => {
             genres: ["Sci-Fi", "Drama"],
             description: "Local 720p H.264/AAC test film with shifted Korean SMI subtitles for virtual IPK verification.",
           },
+        ],
+      })
+    );
+    return;
+  }
+  if (urlPath.startsWith("/mock-addon/catalog/series/virtual_test_series")) {
+    res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
+    res.end(
+      JSON.stringify({
+        metas: [
+          {
+            id: "tt9999998",
+            type: "series",
+            name: "Alder Test Series",
+            poster: `${baseUrl}/mock-media/poster.svg`,
+            background: `${baseUrl}/mock-media/poster.svg`,
+            releaseInfo: "2026",
+            imdbRating: "9.4",
+            genres: ["Sci-Fi", "Drama"],
+            description: "Local 720p series episode for live Skip Intro auto-hide (6s) and dismissal verification.",
+          },
+        ],
+      })
+    );
+    return;
+  }
+  if (urlPath === "/mock-addon/meta/series/tt9999998.json") {
+    res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
+    res.end(
+      JSON.stringify({
+        meta: {
+          id: "tt9999998",
+          type: "series",
+          name: "Alder Test Series",
+          poster: `${baseUrl}/mock-media/poster.svg`,
+          background: `${baseUrl}/mock-media/poster.svg`,
+          releaseInfo: "2026",
+          imdbRating: "9.4",
+          genres: ["Sci-Fi", "Drama"],
+          description: "Local 720p series episode for live Skip Intro auto-hide (6s) and dismissal verification.",
+          videos: [
+            { id: "tt9999998:1:1", title: "Pilot", season: 1, episode: 1, released: "2026-01-01T00:00:00Z" },
+            { id: "tt9999998:1:2", title: "Second Act", season: 1, episode: 2, released: "2026-01-08T00:00:00Z" },
+          ],
+        },
+      })
+    );
+    return;
+  }
+  if (urlPath.startsWith("/mock-addon/stream/series/tt9999998")) {
+    res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
+    res.end(
+      JSON.stringify({
+        streams: [
+          {
+            name: "[RD+] 1080p",
+            title: "Alder.Test.Series.S01E01.1080p.WEB-DL.AAC.H.264 1.2 GB",
+            url: `${baseUrl}/mock-media/test.mp4`,
+          },
+        ],
+      })
+    );
+    return;
+  }
+  if (urlPath.startsWith("/mock-addon/subtitles/series/tt9999998")) {
+    res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
+    res.end(
+      JSON.stringify({
+        subtitles: [
+          { id: "en-ref", url: `${baseUrl}/mock-media/ref-en.srt`, lang: "eng", m: "h" },
+          { id: "ko-shifted", url: `${baseUrl}/mock-media/shifted-ko.smi`, lang: "kor", m: "i" },
         ],
       })
     );
