@@ -104,11 +104,13 @@ export const HomePage: React.FC<Props> = ({
         <section className="browse-hero">
           <div className="hero-info">
             {heading && <div className="hero-kicker">{heading}</div>}
-            {activeHero.logo ? (
-              <img className="hero-logo" src={activeHero.logo} alt={activeHero.name} decoding="async" />
-            ) : (
-              <h1 className="hero-title">{activeHero.name}</h1>
-            )}
+            <div className="hero-brand-slot">
+              {activeHero.logo ? (
+                <img className="hero-logo" src={activeHero.logo} alt={activeHero.name} decoding="async" />
+              ) : (
+                <h1 className="hero-title">{activeHero.name}</h1>
+              )}
+            </div>
             <div className="hero-meta">
               {activeHero.releaseInfo && <span>{activeHero.releaseInfo}</span>}
               {activeHero.runtime && <span>· {fmtRuntime(activeHero.runtime)}</span>}
@@ -124,11 +126,11 @@ export const HomePage: React.FC<Props> = ({
                   </span>
                 ))}
             </div>
-            {activeHero.description && (
-              <p className="hero-desc">
-                {activeHero.description.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")}
-              </p>
-            )}
+            <p className="hero-desc">
+              {activeHero.description
+                ? activeHero.description.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")
+                : "\u00A0"}
+            </p>
             <div className="btn-row">
               <button type="button" className="btn-primary" onClick={() => onPlayNow(activeHero)}>
                 <Play size={15} fill="currentColor" />
