@@ -556,11 +556,6 @@ export const PlayerOverlay: React.FC<Props> = ({
           </div>
 
           <div style={{ display: "flex", alignItems: "center" }}>
-            {subAutoSyncStatus && (
-              <span className="pill-badge" style={{ marginRight: 10, fontSize: 12 }}>
-                {subAutoSyncStatus}
-              </span>
-            )}
             <button
               className="btn-secondary"
               style={{ marginRight: 8 }}
@@ -708,6 +703,11 @@ export const PlayerOverlay: React.FC<Props> = ({
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
               <span style={{ fontSize: 13 }}>
                 {t("player.delay", { val: `${subDelaySec >= 0 ? "+" : ""}${subDelaySec.toFixed(2)}` })}
+                {subAutoSyncStatus && (
+                  <span style={{ marginLeft: 8, fontSize: 11, color: "var(--accent, #e8c99b)" }}>
+                    {subAutoSyncStatus}
+                  </span>
+                )}
               </span>
               <div style={{ display: "flex", alignItems: "center" }}>
                 <button className="btn-secondary" style={{ padding: "5px 10px", marginRight: 6 }} onClick={onAutoSyncNow}>
