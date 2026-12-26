@@ -39,7 +39,7 @@ export const PosterCard: React.FC<Props> = React.memo(
     const primarySrc = wide ? item.background || resolvedPoster.src : resolvedPoster.src || item.background;
     const fallbackSrc = wide
       ? item.background
-        ? undefined
+        ? resolvedPoster.src || resolvedPoster.fallback
         : resolvedPoster.fallback
       : resolvedPoster.fallback;
     const imgSrc = useFallback && fallbackSrc ? fallbackSrc : primarySrc;
