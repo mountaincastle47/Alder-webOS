@@ -3,7 +3,7 @@ import { ArrowLeft, Bookmark, Check, ListFilter, Play, Search, Star, X } from "l
 import { extractFilmGlow } from "../services/ambientGlow";
 import { useI18n } from "../services/i18n";
 import { fetchEnrichedMetadata, filterShownRatings } from "../services/metadata";
-import { fetchMeta, parseVideoId } from "../services/stremio";
+import { fetchMeta, parseVideoId, resolveCanonicalMetaDetail } from "../services/stremio";
 import type {
   EnrichedMetadata,
   MetaDetail,
@@ -21,6 +21,7 @@ interface Props {
   watchedVideoIds?: Set<string>;
   onToggleLibrary: (item: MetaDetail | MetaPreview) => void;
   onMarkWatched?: (item: MetaDetail | MetaPreview, videoIds: string[], watched: boolean) => void;
+  onRemoveContinue?: (item: MetaDetail | MetaPreview) => void;
   onPlay: (item: MetaPreview, videoId?: string, episodeLabel?: string) => void;
   onShowSources: (item: MetaPreview, videoId?: string, episodeLabel?: string) => void;
   onBack: () => void;
@@ -34,6 +35,7 @@ export const DetailsPage: React.FC<Props> = ({
   watchedVideoIds,
   onToggleLibrary,
   onMarkWatched,
+  onRemoveContinue,
   onPlay,
   onShowSources,
   onBack,
@@ -70,7 +72,7 @@ export const DetailsPage: React.FC<Props> = ({
     let cancelled = false;
     fetchMeta(addons, preview.type, preview.id).then((m) => {
       if (!cancelled && m) {
-        setDetail({ ...m, _progress: preview._progress });
+        setDetail(resolveCanonicalMetaDetail(preview, m));
         const hasResumeSeason =
           resumeSeason !== undefined && m.videos?.some((v) => v.season === resumeSeason);
         const firstSeason = m.videos?.find((v) => (v.season ?? 0) > 0)?.season ?? 1;
@@ -252,6 +254,15 @@ export const DetailsPage: React.FC<Props> = ({
               {inLibrary ? <Check size={16} /> : <Bookmark size={16} />}
               {inLibrary ? t("details.in_library") : t("details.add_library")}
             </button>
+            {progress && onRemoveContinue && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => onRemoveContinue(detail)}
+              >
+                <X size={16} /> {t("cw.remove")}
+              </button>
+            )}
             {onMarkWatched && detail.type === "movie" && (() => {
               const movieWatched = Boolean(watchedVideoIds?.has(detail.id));
               return (

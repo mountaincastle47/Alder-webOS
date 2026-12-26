@@ -79,6 +79,7 @@ export interface StremioAddon {
 
 export interface MetaPreview {
   id: string;
+  imdb_id?: string;
   type: string;
   name: string;
   poster?: string;

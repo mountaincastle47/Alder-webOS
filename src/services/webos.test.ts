@@ -10,11 +10,18 @@ import {
   rankStreams,
 } from "./streamsResolver";
 import {
+  buildStremioLibraryPutItem,
   computeSafeResumeSecs,
+  dedupeContinueWatching,
   filterLanguageGroupsToPreferred,
+  findMatchingRawLibraryItems,
   findNextEpisode,
   groupSubtitlesByLanguage,
+  isSameLibraryTitle,
+  normalizeTitleKey,
   pickAutoSubtitleGroup,
+  resolveCanonicalMetaDetail,
+  resolveLibraryTargetId,
 } from "./stremio";
 import {
   computeSubtitleOffset,
@@ -456,5 +463,95 @@ describe("Complete Korean (한국어) i18n anti-leakage & P2P toggle tests", () 
     liveSynced.loadExternal(refCues);
     for (let i = 40; i < 50; i++) liveSynced.onEmbeddedCue(refCues[i].start, refCues[i].end);
     expect(liveSynced.offsetSec).toBe(0);
+  });
+});
+
+describe("Continue Watching Deduplication & Removal", () => {
+  it("collapses tmdb + tt aliases for the same movie and backfills missing art", () => {
+    const items = [
+      {
+        id: "tmdb:1368337",
+        type: "movie",
+        name: "The Odyssey",
+        poster: "https://rpdb.example/odyssey.jpg",
+        _progress: { timeOffset: 1200, duration: 7200 },
+      },
+      {
+        id: "tt33764258",
+        imdb_id: "tt33764258",
+        type: "movie",
+        name: "The Odyssey",
+        background: "https://bg.example/odyssey.jpg",
+        _progress: { timeOffset: 600, duration: 7200 },
+      },
+    ];
+    const deduped = dedupeContinueWatching(items);
+    expect(deduped).toHaveLength(1);
+    expect(deduped[0].id).toBe("tmdb:1368337");
+    expect(deduped[0].poster).toBe("https://rpdb.example/odyssey.jpg");
+    expect(deduped[0].background).toBe("https://bg.example/odyssey.jpg");
+    expect(deduped[0].imdb_id).toBe("tt33764258");
+  });
+
+  it("never merges distinct remakes with different IMDb IDs or different media types", () => {
+    expect(
+      isSameLibraryTitle(
+        { id: "tt0087182", type: "movie", name: "Dune", releaseInfo: "1984" },
+        { id: "tt1160419", type: "movie", name: "Dune", releaseInfo: "2021" }
+      )
+    ).toBe(false);
+    expect(
+      isSameLibraryTitle(
+        { id: "tt0070909", type: "movie", name: "Westworld" },
+        { id: "tt0475784", type: "series", name: "Westworld" }
+      )
+    ).toBe(false);
+    expect(
+      isSameLibraryTitle(
+        { id: "tt0475784", type: "series", name: "Westworld" },
+        { id: "tmdb:63247", type: "series", name: "Westworld" }
+      )
+    ).toBe(true);
+  });
+
+  it("preserves Unicode letters for Hangul/CJK titles", () => {
+    expect(normalizeTitleKey("오징어 게임")).toBe("오징어 게임");
+    expect(
+      isSameLibraryTitle(
+        { id: "tmdb:93405", type: "series", name: "오징어 게임" },
+        { id: "tt10919420", type: "series", name: "기생충" }
+      )
+    ).toBe(false);
+    expect(
+      isSameLibraryTitle(
+        { id: "tmdb:93405", type: "series", name: "오징어 게임" },
+        { id: "kitsu:999", type: "series", name: "오징어  게임!" }
+      )
+    ).toBe(true);
+  });
+
+  it("rewinds timeOffset cleanly with clearProgress and resolves canonical alias IDs", () => {
+    const rawMap = new Map<string, any>([
+      ["tmdb:1368337", { _id: "tmdb:1368337", type: "movie", name: "The Odyssey", removed: false, state: { timeOffset: 900000, duration: 7200000 } }],
+      ["tt33764258", { _id: "tt33764258", type: "movie", name: "The Odyssey", removed: true, temp: true, state: { timeOffset: 400000, duration: 7200000, watched: "bf" } }],
+    ]);
+    expect(resolveLibraryTargetId(rawMap, { id: "tmdb:1368337", type: "movie", name: "The Odyssey" })).toBe("tt33764258");
+    const matches = findMatchingRawLibraryItems(rawMap, { id: "tmdb:1368337", type: "movie", name: "The Odyssey" });
+    expect(matches).toHaveLength(2);
+    const rewound = buildStremioLibraryPutItem(rawMap.get("tt33764258"), {
+      id: "tt33764258",
+      type: "movie",
+      name: "The Odyssey",
+      clearProgress: true,
+    });
+    expect(rewound.state.timeOffset).toBe(0);
+    expect(rewound.state.watched).toBe("bf");
+    expect(rewound.removed).toBe(true);
+
+    const stable = resolveCanonicalMetaDetail(
+      { id: "tt33764258", type: "movie", name: "The Odyssey" },
+      { id: "tmdb:1368337", type: "movie", name: "The Odyssey" }
+    );
+    expect(stable.id).toBe("tt33764258");
   });
 });

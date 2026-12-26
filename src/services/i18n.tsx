@@ -80,6 +80,9 @@ export const TRANSLATIONS = {
     // Home
     "home.featured_tonight": "Featured Tonight",
     "home.continue_watching": "Continue Watching",
+    "cw.remove": "Remove from Continue Watching",
+    "cw.removed_toast": "Removed “{name}” from Continue Watching",
+    "cw.menu_hint": "Hold OK for options",
     "home.loading_catalogs": "Loading catalogs from your addons…",
     "home.airing_today": "Airing Today",
     "home.airing_season": "Popular Airing This Season",
@@ -404,6 +407,9 @@ export const TRANSLATIONS = {
     // 홈
     "home.featured_tonight": "오늘의 추천",
     "home.continue_watching": "이어서 보기",
+    "cw.remove": "이어서 보기에서 제거",
+    "cw.removed_toast": "“{name}”을(를) 이어서 보기에서 제거했습니다",
+    "cw.menu_hint": "OK 길게 눌러 옵션 열기",
     "home.loading_catalogs": "애드온에서 목록을 불러오는 중…",
     "home.airing_today": "오늘 방영 애니",
     "home.airing_season": "이번 분기 인기 애니",

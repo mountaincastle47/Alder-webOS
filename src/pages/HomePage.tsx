@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Info, ListFilter, Play, Star } from "lucide-react";
+import { Info, ListFilter, Play, Star, X } from "lucide-react";
 import { PosterCard } from "../components/PosterCard";
 import { useI18n } from "../services/i18n";
 import type { MetaPreview } from "../services/types";
@@ -21,6 +21,8 @@ interface Props {
   onOpenDetails: (item: MetaPreview) => void;
   onPlayNow: (item: MetaPreview) => void;
   onShowSources: (item: MetaPreview) => void;
+  onRemoveContinue?: (item: MetaPreview) => void;
+  onContinueMenu?: (item: MetaPreview) => void;
 }
 
 export const HomePage: React.FC<Props> = ({
@@ -34,6 +36,8 @@ export const HomePage: React.FC<Props> = ({
   onOpenDetails,
   onPlayNow,
   onShowSources,
+  onRemoveContinue,
+  onContinueMenu,
 }) => {
   const { lang, t, tGenre, tCatalogTitle } = useI18n();
   const fmtRuntime = (rt?: string) => (rt && lang === "ko" ? rt.replace(/\s*min(?:utes?|s)?\b/gi, "분") : rt);
@@ -132,6 +136,11 @@ export const HomePage: React.FC<Props> = ({
               <button type="button" className="btn-secondary" onClick={() => onOpenDetails(activeHero)}>
                 <Info size={15} /> {t("common.details")}
               </button>
+              {activeHero._progress && onRemoveContinue && (
+                <button type="button" className="btn-secondary" onClick={() => onRemoveContinue(activeHero)}>
+                  <X size={15} /> {t("cw.remove")}
+                </button>
+              )}
               <span className="browse-hero-hint">{t("home.ok_to_open")}</span>
             </div>
           </div>
@@ -165,7 +174,8 @@ export const HomePage: React.FC<Props> = ({
                   onFocusItem={handleFocusItem}
                   onOpen={onOpenDetails}
                   onPlay={onPlayNow}
-                  onLongPress={onShowSources}
+                  onLongPress={onContinueMenu || onShowSources}
+                  onRemoveContinue={onRemoveContinue}
                 />
               ))}
             </div>

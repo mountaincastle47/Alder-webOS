@@ -30,23 +30,29 @@ import {
 import {
   buildStremioLibraryPutItem,
   computeSafeResumeSecs,
+  dedupeContinueWatching,
   DEFAULT_CINEMETA_ADDON,
+  extractImdbId,
   fetchAddonManifest,
   fetchCatalog,
   fetchMeta,
   fetchStreams,
   fetchSubtitles,
+  findMatchingRawLibraryItems,
   findNextEpisode,
   getAddons,
   getLibrary,
   groupSubtitlesByLanguage,
   isNextEpisodePendingRaw,
+  isSameLibraryTitle,
   normalizeLibraryTimeSec,
   parseVideoId,
   pickAutoSubtitleGroup,
   pickBestReferenceSubtitle,
   rankSubtitleCandidates,
+  resolveLibraryTargetId,
   saveLibraryItem,
+  saveLibraryItems,
 } from "./services/stremio";
 import {
   FAILOVER_MAX_TRIES,
@@ -114,6 +120,7 @@ export const App: React.FC = () => {
   const [animeRails, setAnimeRails] = useState<CatalogRail[]>([]);
   const [libraryItems, setLibraryItems] = useState<MetaPreview[]>([]);
   const [continueWatching, setContinueWatching] = useState<MetaPreview[]>([]);
+  const [continueMenuItem, setContinueMenuItem] = useState<MetaPreview | null>(null);
   const [loadingCatalogs, setLoadingCatalogs] = useState(false);
   const [searchState, setSearchState] = useState<SearchState>({
     query: "",
@@ -295,6 +302,7 @@ export const App: React.FC = () => {
             const pendingNext = isNextEpisodePendingRaw(x);
             return {
               id: x._id,
+              imdb_id: extractImdbId(x._id, x.imdb_id, x.state?.video_id),
               type: x.type || "movie",
               name: x.name,
               poster: x.poster,
@@ -322,18 +330,26 @@ export const App: React.FC = () => {
           };
 
           const myLibrary = libRaw.filter((x) => !x.removed && x._id && x.name).map(toPreview);
-          const cwList = libRaw
-            .filter((x) => x.type !== "other" && (!x.removed || x.temp) && x._id && x.name)
-            .sort((a, b) =>
-              String(b.state?.lastWatched || "").localeCompare(String(a.state?.lastWatched || ""))
-            )
-            .map(toPreview)
-            .filter(
-              (m) =>
-                m._progress &&
-                (m._progress.nextEpisodePending ||
-                  (m._progress.duration > 0 && m._progress.timeOffset / m._progress.duration < 0.9))
-            );
+          const cwList = dedupeContinueWatching(
+            libRaw
+              .filter((x) => x.type !== "other" && (!x.removed || x.temp) && x._id && x.name)
+              .sort((a, b) => {
+                const cmp = String(b.state?.lastWatched || "").localeCompare(
+                  String(a.state?.lastWatched || "")
+                );
+                if (cmp !== 0) return cmp;
+                const aImdb = /^tt\d+$/i.test(String(a._id || "")) ? 1 : 0;
+                const bImdb = /^tt\d+$/i.test(String(b._id || "")) ? 1 : 0;
+                return bImdb - aImdb;
+              })
+              .map(toPreview)
+              .filter(
+                (m) =>
+                  m._progress &&
+                  (m._progress.nextEpisodePending ||
+                    (m._progress.duration > 0 && m._progress.timeOffset / m._progress.duration < 0.9))
+              )
+          );
 
           if (!cancelled) {
             setLibraryItems(myLibrary);
@@ -345,7 +361,14 @@ export const App: React.FC = () => {
           if (!cancelled) {
             setLibraryItems(guestItems);
             setContinueWatching(
-              guestItems.filter((m) => m._progress && m._progress.timeOffset / m._progress.duration < 0.92)
+              dedupeContinueWatching(
+                guestItems.filter(
+                  (m) =>
+                    m._progress &&
+                    m._progress.duration > 0 &&
+                    m._progress.timeOffset / m._progress.duration < 0.92
+                )
+              )
             );
           }
         }
@@ -456,43 +479,136 @@ export const App: React.FC = () => {
       if (durSec <= 0) return;
 
       const safeOffset = Math.max(0, Math.min(durSec, offsetSec));
-      if (activeProfile.authKey) {
-        try {
-          const putItem = buildStremioLibraryPutItem(rawLibraryMapRef.current.get(sess.item.id), {
-            id: sess.item.id,
-            type: sess.item.type,
-            name: sess.item.name,
-            poster: sess.item.poster,
-            background: sess.item.background,
-            videoId: sess.videoId,
-            timeOffsetSec: safeOffset,
-            durationSec: durSec,
-            nextEpisodePending: markNextPending,
-          });
-          rawLibraryMapRef.current.set(sess.item.id, putItem);
-          await saveLibraryItem(activeProfile.authKey, putItem);
-        } catch {
-          // ignore network hiccup
-        }
-      }
+      const isFinished = !markNextPending && safeOffset / durSec >= 0.9;
+      if (!markNextPending && !isFinished && safeOffset < 5) return;
 
+      const targetId = resolveLibraryTargetId(rawLibraryMapRef.current, sess.item, sess.videoId);
       const parsed = parseVideoId(sess.videoId);
       const updatedPreview: MetaPreview = {
         ...sess.item,
-        _progress: markNextPending
+        id: targetId,
+        imdb_id: extractImdbId(targetId, sess.item.imdb_id, sess.videoId),
+        _progress: isFinished && sess.item.type === "movie"
+          ? undefined
+          : markNextPending
           ? { timeOffset: 0, duration: durSec, videoId: sess.videoId, season: parsed.season, episode: parsed.episode, nextEpisodePending: true }
           : { timeOffset: safeOffset, duration: durSec, videoId: sess.videoId, season: parsed.season, episode: parsed.episode },
       };
 
+      const existingRaw = rawLibraryMapRef.current.get(targetId);
+      const putItem = buildStremioLibraryPutItem(existingRaw, {
+        id: targetId,
+        type: sess.item.type,
+        name: sess.item.name,
+        poster: sess.item.poster,
+        background: sess.item.background,
+        videoId: sess.videoId,
+        timeOffsetSec: isFinished && sess.item.type === "movie" ? 0 : safeOffset,
+        durationSec: durSec,
+        nextEpisodePending: markNextPending,
+        finished: isFinished && sess.item.type === "movie",
+      });
+      rawLibraryMapRef.current.set(targetId, putItem);
+
+      const clearedAliases = findMatchingRawLibraryItems(rawLibraryMapRef.current, updatedPreview)
+        .filter((raw) => String(raw._id) !== targetId && Number(raw.state?.timeOffset || 0) > 0)
+        .map((raw) => {
+          const rewound = buildStremioLibraryPutItem(raw, {
+            id: String(raw._id),
+            type: raw.type || sess.item.type,
+            name: raw.name || sess.item.name,
+            poster: raw.poster,
+            background: raw.background,
+            clearProgress: true,
+          });
+          rawLibraryMapRef.current.set(String(raw._id), rewound);
+          return rewound;
+        });
+
+      setLibraryItems((prev) => {
+        const next = !putItem.removed
+          ? [updatedPreview, ...prev.filter((x) => !isSameLibraryTitle(x, updatedPreview))]
+          : prev.map((x) => (isSameLibraryTitle(x, updatedPreview) ? { ...x, _progress: updatedPreview._progress } : x));
+        if (!activeProfile.authKey) {
+          localStorage.setItem(`alder_guest_lib_${activeProfile.id}`, JSON.stringify(next));
+        }
+        return next;
+      });
+
       setContinueWatching((prev) => {
-        const rest = prev.filter((x) => x.id !== sess.item.id);
-        if (!markNextPending && safeOffset / durSec >= 0.9 && sess.item.type === "movie") {
+        const rest = prev.filter((x) => !isSameLibraryTitle(x, updatedPreview));
+        if (isFinished && sess.item.type === "movie") {
           return rest;
         }
         return [updatedPreview, ...rest];
       });
+
+      if (activeProfile.authKey) {
+        try {
+          await saveLibraryItems(activeProfile.authKey, [putItem, ...clearedAliases]);
+        } catch {
+          // ignore network hiccup
+        }
+      }
     },
     [activeProfile]
+  );
+
+  const handleRemoveFromContinueWatching = useCallback(
+    async (item: MetaPreview) => {
+      if (!activeProfile) return;
+      const matchingRaw = findMatchingRawLibraryItems(rawLibraryMapRef.current, item);
+      const putItems =
+        matchingRaw.length > 0
+          ? matchingRaw.map((raw) => {
+              const rewound = buildStremioLibraryPutItem(raw, {
+                id: String(raw._id),
+                type: raw.type || item.type,
+                name: raw.name || item.name,
+                poster: raw.poster || item.poster,
+                background: raw.background || item.background,
+                clearProgress: true,
+              });
+              rawLibraryMapRef.current.set(String(raw._id), rewound);
+              return rewound;
+            })
+          : [
+              buildStremioLibraryPutItem(undefined, {
+                id: item.id,
+                type: item.type,
+                name: item.name,
+                poster: item.poster,
+                background: item.background,
+                clearProgress: true,
+              }),
+            ];
+
+      setContinueWatching((prev) => prev.filter((x) => !isSameLibraryTitle(x, item)));
+      setLibraryItems((prev) => {
+        const next = prev.map((x) =>
+          isSameLibraryTitle(x, item) ? { ...x, _progress: undefined } : x
+        );
+        if (!activeProfile.authKey) {
+          localStorage.setItem(`alder_guest_lib_${activeProfile.id}`, JSON.stringify(next));
+        }
+        return next;
+      });
+      setSelectedItem((prev) =>
+        prev && isSameLibraryTitle(prev, item) ? { ...prev, _progress: undefined } : prev
+      );
+      setContinueMenuItem(null);
+
+      if (activeProfile.authKey) {
+        try {
+          await saveLibraryItems(activeProfile.authKey, putItems);
+        } catch {
+          showToast(t("common.error_unexpected"));
+          return;
+        }
+      }
+      showToast(t("cw.removed_toast", { name: item.name }));
+    },
+    [activeProfile, showToast, t]
   );
 
   const refreshEmbeddedTracks = useCallback(() => {
@@ -1380,14 +1496,30 @@ export const App: React.FC = () => {
             inLibrary={inLibrary}
             watchedVideoIds={getWatchedVideoIds(activeProfile.id, selectedItem.id)}
             onBack={() => setSelectedItem(null)}
-            onToggleLibrary={(it) => {
+            onToggleLibrary={async (it) => {
               const exists = libraryItems.some((l) => l.id === it.id);
-              setLibraryItems((prev) =>
-                exists ? prev.filter((l) => l.id !== it.id) : [it, ...prev]
-              );
+              const nextLib = exists
+                ? libraryItems.filter((l) => l.id !== it.id)
+                : [it, ...libraryItems];
+              setLibraryItems(nextLib);
+              if (activeProfile.authKey) {
+                const putObj = buildStremioLibraryPutItem(rawLibraryMapRef.current.get(it.id), {
+                  id: it.id,
+                  type: it.type,
+                  name: it.name,
+                  poster: it.poster,
+                  background: it.background,
+                  inLibrary: !exists,
+                });
+                rawLibraryMapRef.current.set(it.id, putObj);
+                await saveLibraryItem(activeProfile.authKey, putObj).catch(() => {});
+              } else {
+                localStorage.setItem(`alder_guest_lib_${activeProfile.id}`, JSON.stringify(nextLib));
+              }
               showToast(exists ? t("details.toast_lib_removed") : t("details.toast_lib_added"));
             }}
             onMarkWatched={(it, videoIds, watched) => handleToggleWatched(it, videoIds, watched)}
+            onRemoveContinue={handleRemoveFromContinueWatching}
             onPlay={(it, videoId, episodeLabel) =>
               openPlayOrSources(it, videoId || it.id, false, episodeLabel, 0)
             }
@@ -1414,6 +1546,8 @@ export const App: React.FC = () => {
               const vid = item._progress?.videoId || item.id;
               void openPlayOrSources(item, vid, true, undefined, 0);
             }}
+            onRemoveContinue={handleRemoveFromContinueWatching}
+            onContinueMenu={setContinueMenuItem}
           />
         ) : tab === "movies" ? (
           <HomePage
@@ -1434,6 +1568,8 @@ export const App: React.FC = () => {
               const vid = item._progress?.videoId || item.id;
               void openPlayOrSources(item, vid, true, undefined, 0);
             }}
+            onRemoveContinue={handleRemoveFromContinueWatching}
+            onContinueMenu={setContinueMenuItem}
           />
         ) : tab === "shows" ? (
           <HomePage
@@ -1454,6 +1590,8 @@ export const App: React.FC = () => {
               const vid = item._progress?.videoId || item.id;
               void openPlayOrSources(item, vid, true, undefined, 0);
             }}
+            onRemoveContinue={handleRemoveFromContinueWatching}
+            onContinueMenu={setContinueMenuItem}
           />
         ) : tab === "anime" ? (
           <HomePage
@@ -1513,6 +1651,75 @@ export const App: React.FC = () => {
         )}
           </main>
         </>
+      )}
+
+      {continueMenuItem && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setContinueMenuItem(null)}
+        >
+          <div
+            className="modal-card"
+            style={{ maxWidth: 460 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 style={{ fontSize: 20, marginBottom: 16 }}>{continueMenuItem.name}</h2>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <button
+                type="button"
+                className="btn-primary"
+                data-autofocus="true"
+                onClick={() => {
+                  const target = continueMenuItem;
+                  setContinueMenuItem(null);
+                  const vid = target._progress?.videoId || target.id;
+                  const start = target._progress?.nextEpisodePending ? 0 : (target._progress?.timeOffset || 0);
+                  void openPlayOrSources(target, vid, false, undefined, start);
+                }}
+              >
+                {t("common.resume")}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  const target = continueMenuItem;
+                  setContinueMenuItem(null);
+                  const vid = target._progress?.videoId || target.id;
+                  void openPlayOrSources(target, vid, true, undefined, 0);
+                }}
+              >
+                {t("details.choose_source")}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  const target = continueMenuItem;
+                  setContinueMenuItem(null);
+                  setSelectedItem(target);
+                }}
+              >
+                {t("common.details")}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ color: "#f87171", borderColor: "rgba(248, 113, 113, 0.45)" }}
+                onClick={() => void handleRemoveFromContinueWatching(continueMenuItem)}
+              >
+                {t("cw.remove")}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setContinueMenuItem(null)}
+              >
+                {t("common.cancel")}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {sourcesModal && (

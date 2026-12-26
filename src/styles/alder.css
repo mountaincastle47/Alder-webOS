@@ -690,6 +690,36 @@ body.oled-mode .browse-backdrop-shade {
   transform: scale(1);
 }
 
+.poster-remove-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(14, 12, 10, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #f3f4f7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 0.15s ease, background 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+  cursor: pointer;
+  z-index: 5;
+}
+.poster-card:hover .poster-remove-btn,
+.poster-card:focus .poster-remove-btn,
+.poster-card:focus-within .poster-remove-btn {
+  opacity: 1;
+  transform: scale(1);
+}
+.poster-remove-btn:hover {
+  background: rgba(220, 38, 38, 0.92);
+  border-color: rgba(248, 113, 113, 0.72);
+}
+
 .poster-title {
   margin-top: 8px;
   font-size: 13.5px;

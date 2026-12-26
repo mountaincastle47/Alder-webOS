@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Play } from "lucide-react";
+import { Play, X } from "lucide-react";
 import { useI18n } from "../services/i18n";
 import type { MetaPreview } from "../services/types";
 
@@ -12,6 +12,7 @@ interface Props {
   onOpen: (item: MetaPreview) => void;
   onPlay: (item: MetaPreview) => void;
   onLongPress?: (item: MetaPreview) => void;
+  onRemoveContinue?: (item: MetaPreview) => void;
 }
 
 /**
@@ -22,7 +23,7 @@ interface Props {
  * - Hold OK/Enter (>= 600ms) opens SourcesModal when onLongPress is provided
  */
 export const PosterCard: React.FC<Props> = React.memo(
-  ({ item, wide, autoFocus, hideRatings, onFocusItem, onOpen, onPlay, onLongPress }) => {
+  ({ item, wide, autoFocus, hideRatings, onFocusItem, onOpen, onPlay, onLongPress, onRemoveContinue }) => {
     const { t } = useI18n();
     const [imgFailed, setImgFailed] = useState(false);
     const holdTimerRef = React.useRef<number | undefined>(undefined);
@@ -124,6 +125,22 @@ export const PosterCard: React.FC<Props> = React.memo(
               <div className="poster-wide-title">{item.name}</div>
               <div className="poster-wide-sub">{subLine}</div>
             </div>
+          )}
+
+          {onRemoveContinue && (
+            <button
+              type="button"
+              className="poster-remove-btn"
+              tabIndex={-1}
+              data-tv-ignore="true"
+              aria-label={t("cw.remove")}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRemoveContinue(item);
+              }}
+            >
+              <X size={14} />
+            </button>
           )}
 
           <button
