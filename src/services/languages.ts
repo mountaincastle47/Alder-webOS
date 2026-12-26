@@ -136,3 +136,75 @@ export function inferOriginalLanguage(
   }
   return null;
 }
+
+export interface MetadataLanguage {
+  tag: string;
+  name: string;
+  koName: string;
+  aliases: string[];
+}
+
+export const METADATA_LANGUAGES: MetadataLanguage[] = [
+  { tag: "en-US", name: "English (US)", koName: "영어 (미국)", aliases: ["en", "eng", "english", "us", "usa"] },
+  { tag: "en-GB", name: "English (UK)", koName: "영어 (영국)", aliases: ["en-gb", "uk", "british", "english"] },
+  { tag: "ko-KR", name: "Korean", koName: "한국어", aliases: ["ko", "kor", "korean", "korea"] },
+  { tag: "ja-JP", name: "Japanese", koName: "일본어", aliases: ["ja", "jpn", "japanese", "japan"] },
+  { tag: "zh-CN", name: "Chinese (Simplified)", koName: "중국어 (간체)", aliases: ["zh", "chi", "zho", "chinese", "chs", "simplified", "china"] },
+  { tag: "zh-TW", name: "Chinese (Traditional)", koName: "중국어 (번체)", aliases: ["zh-tw", "cht", "zht", "traditional", "taiwan", "hk"] },
+  { tag: "es-ES", name: "Spanish (Spain)", koName: "스페인어 (스페인)", aliases: ["es", "spa", "spanish", "spain"] },
+  { tag: "es-MX", name: "Spanish (Latin America)", koName: "스페인어 (중남미)", aliases: ["es-mx", "es-419", "spanish", "mexico", "latam"] },
+  { tag: "fr-FR", name: "French", koName: "프랑스어", aliases: ["fr", "fre", "fra", "french", "france"] },
+  { tag: "de-DE", name: "German", koName: "독일어", aliases: ["de", "ger", "deu", "german", "germany"] },
+  { tag: "it-IT", name: "Italian", koName: "이탈리아어", aliases: ["it", "ita", "italian", "italy"] },
+  { tag: "pt-BR", name: "Portuguese (BR)", koName: "포르투갈어 (브라질)", aliases: ["pt-br", "pob", "portuguese", "brazil"] },
+  { tag: "pt-PT", name: "Portuguese (PT)", koName: "포르투갈어 (포르투갈)", aliases: ["pt", "por", "portuguese", "portugal"] },
+  { tag: "ru-RU", name: "Russian", koName: "러시아어", aliases: ["ru", "rus", "russian", "russia"] },
+  { tag: "ar-SA", name: "Arabic", koName: "아랍어", aliases: ["ar", "ara", "arabic"] },
+  { tag: "hi-IN", name: "Hindi", koName: "힌디어", aliases: ["hi", "hin", "hindi", "india"] },
+  { tag: "nl-NL", name: "Dutch", koName: "네덜란드어", aliases: ["nl", "dut", "nld", "dutch", "netherlands"] },
+  { tag: "sv-SE", name: "Swedish", koName: "스웨덴어", aliases: ["sv", "swe", "swedish", "sweden"] },
+  { tag: "no-NO", name: "Norwegian", koName: "노르웨이어", aliases: ["no", "nor", "nob", "norwegian", "norway"] },
+  { tag: "da-DK", name: "Danish", koName: "덴마크어", aliases: ["da", "dan", "danish", "denmark"] },
+  { tag: "fi-FI", name: "Finnish", koName: "핀란드어", aliases: ["fi", "fin", "finnish", "finland"] },
+  { tag: "pl-PL", name: "Polish", koName: "폴란드어", aliases: ["pl", "pol", "polish", "poland"] },
+  { tag: "tr-TR", name: "Turkish", koName: "터키어", aliases: ["tr", "tur", "turkish", "turkey"] },
+  { tag: "vi-VN", name: "Vietnamese", koName: "베트남어", aliases: ["vi", "vie", "vietnamese", "vietnam"] },
+  { tag: "th-TH", name: "Thai", koName: "태국어", aliases: ["th", "tha", "thai", "thailand"] },
+  { tag: "id-ID", name: "Indonesian", koName: "인도네시아어", aliases: ["id", "ind", "indonesian", "indonesia"] },
+  { tag: "uk-UA", name: "Ukrainian", koName: "우크라이나어", aliases: ["uk", "ukr", "ukrainian", "ukraine"] },
+  { tag: "he-IL", name: "Hebrew", koName: "히브리어", aliases: ["he", "heb", "hebrew", "israel"] },
+  { tag: "el-GR", name: "Greek", koName: "그리스어", aliases: ["el", "gre", "ell", "greek", "greece"] },
+  { tag: "cs-CZ", name: "Czech", koName: "체코어", aliases: ["cs", "cze", "ces", "czech"] },
+  { tag: "hu-HU", name: "Hungarian", koName: "헝가리어", aliases: ["hu", "hun", "hungarian", "hungary"] },
+  { tag: "ro-RO", name: "Romanian", koName: "루마니아어", aliases: ["ro", "rum", "ron", "romanian", "romania"] },
+  { tag: "sk-SK", name: "Slovak", koName: "슬로바키아어", aliases: ["sk", "slo", "slk", "slovak"] },
+  { tag: "hr-HR", name: "Croatian", koName: "크로아티아어", aliases: ["hr", "hrv", "croatian"] },
+  { tag: "sr-RS", name: "Serbian", koName: "세르비아어", aliases: ["sr", "srp", "serbian"] },
+  { tag: "bg-BG", name: "Bulgarian", koName: "불가리아어", aliases: ["bg", "bul", "bulgarian"] },
+  { tag: "ca-ES", name: "Catalan", koName: "카탈루냐어", aliases: ["ca", "cat", "catalan"] },
+  { tag: "eu-ES", name: "Basque", koName: "바스크어", aliases: ["eu", "baq", "eus", "basque"] },
+  { tag: "gl-ES", name: "Galician", koName: "갈리시아어", aliases: ["gl", "glg", "galician"] },
+  { tag: "ms-MY", name: "Malay", koName: "말레이어", aliases: ["ms", "may", "msa", "malay"] },
+  { tag: "tl-PH", name: "Tagalog", koName: "타갈로그어", aliases: ["tl", "tgl", "fil", "tagalog", "filipino"] },
+  { tag: "fa-IR", name: "Persian", koName: "페르시아어", aliases: ["fa", "per", "fas", "persian", "iran"] },
+  { tag: "bn-BD", name: "Bengali", koName: "벵골어", aliases: ["bn", "ben", "bengali"] },
+  { tag: "ta-IN", name: "Tamil", koName: "타밀어", aliases: ["ta", "tam", "tamil"] },
+  { tag: "te-IN", name: "Telugu", koName: "텔루구어", aliases: ["te", "tel", "telugu"] },
+  { tag: "ur-PK", name: "Urdu", koName: "우르두어", aliases: ["ur", "urd", "urdu"] },
+];
+
+export function findMetadataLanguage(tag: string): MetadataLanguage | undefined {
+  const clean = (tag || "").trim().toLowerCase().replace("_", "-");
+  if (!clean) return METADATA_LANGUAGES[0];
+  return (
+    METADATA_LANGUAGES.find((l) => l.tag.toLowerCase() === clean) ??
+    METADATA_LANGUAGES.find((l) => l.aliases.includes(clean)) ??
+    METADATA_LANGUAGES.find((l) => l.tag.toLowerCase().split("-")[0] === clean.split("-")[0])
+  );
+}
+
+export function formatMetadataLanguageLabel(tag: string, appLang: "en" | "ko" = "en"): string {
+  const found = findMetadataLanguage(tag);
+  if (!found) return tag || (appLang === "ko" ? "영어 (미국) (en-US)" : "English (US) (en-US)");
+  return `${appLang === "ko" ? found.koName : found.name} (${found.tag})`;
+}

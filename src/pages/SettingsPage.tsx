@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { LanguageDropdown } from "../components/LanguageDropdown";
+import { MetadataLanguageDropdown } from "../components/MetadataLanguageDropdown";
 import { isWebOS } from "../services/http";
 import { useI18n } from "../services/i18n";
 import { verifyMdblistApiKey, verifyRpdbApiKey, verifyTmdbApiKey } from "../services/metadata";
@@ -682,6 +683,19 @@ export const SettingsPage: React.FC<Props> = ({
               MDBList: {mdblistMsg.text}
             </div>
           )}
+
+          <div className="setting-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>{t("settings.meta_lang_title")}</div>
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                {t("settings.meta_lang_desc")}
+              </div>
+            </div>
+            <MetadataLanguageDropdown
+              value={s.metadataLanguage}
+              onChange={(tag) => onUpdateSettings({ metadataLanguage: tag })}
+            />
+          </div>
         </div>
       )}
 
