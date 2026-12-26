@@ -1,25 +1,49 @@
 import { CP949_TABLE } from "./cp949Table";
 
-const SYNC_CACHE_PREFIX = "alder_sub_sync_v2_";
+const SYNC_CACHE_PREFIX = "alder_sub_sync_v3_";
 
-export function getCachedSyncOffset(key: string): number | null {
+export interface CachedSyncEntry {
+  offsetSec: number;
+  scale: number;
+}
+
+export function getCachedSyncEntry(key: string): CachedSyncEntry | null {
   try {
     const raw = localStorage.getItem(`${SYNC_CACHE_PREFIX}${key}`);
     if (raw === null) return null;
+    if (raw.startsWith("{")) {
+      const obj = JSON.parse(raw) as { d?: number; s?: number };
+      if (typeof obj.d === "number" && Number.isFinite(obj.d)) {
+        const sc = typeof obj.s === "number" && Number.isFinite(obj.s) ? obj.s : 1.0;
+        return { offsetSec: obj.d, scale: sc };
+      }
+      return null;
+    }
     const val = parseFloat(raw);
-    return Number.isFinite(val) ? val : null;
+    return Number.isFinite(val) ? { offsetSec: val, scale: 1.0 } : null;
   } catch {
     return null;
   }
 }
 
-export function setCachedSyncOffset(key: string, offsetSec: number): void {
+export function setCachedSyncEntry(key: string, offsetSec: number, scale = 1.0): void {
   try {
     if (!Number.isFinite(offsetSec)) return;
-    localStorage.setItem(`${SYNC_CACHE_PREFIX}${key}`, String(Math.round(offsetSec * 100) / 100));
+    const d = Math.round(offsetSec * 1000) / 1000;
+    const s = Number.isFinite(scale) ? Math.round(scale * 100000) / 100000 : 1.0;
+    localStorage.setItem(`${SYNC_CACHE_PREFIX}${key}`, JSON.stringify({ d, s }));
   } catch {
     // ignore quota errors
   }
+}
+
+export function getCachedSyncOffset(key: string): number | null {
+  const entry = getCachedSyncEntry(key);
+  return entry ? entry.offsetSec : null;
+}
+
+export function setCachedSyncOffset(key: string, offsetSec: number): void {
+  setCachedSyncEntry(key, offsetSec, 1.0);
 }
 
 export function clearCachedSyncOffset(key: string): void {
@@ -613,38 +637,86 @@ function speechF1ScoreSec(
   const f1 = (2 * overlap) / (refTotal + tTotal + 1e-6);
 
   let startSum = 0;
+  let startW = 0;
+  let endSum = 0;
   let rIdx = 0;
   for (let k = 0; k < tgtScaled.length; k++) {
-    const s = tgtScaled[k].s + offsetSec;
+    const ts = tgtScaled[k].s;
+    const isTurn = k === 0 || ts - tgtScaled[k - 1].e >= 0.4;
+    const w = isTurn ? 2.0 : 1.0;
+    const s = ts + offsetSec;
     while (rIdx + 1 < refStarts.length && refStarts[rIdx + 1] < s) rIdx++;
     let bestErr = Math.abs(s - refStarts[rIdx]);
     if (rIdx + 1 < refStarts.length) {
       const nextErr = Math.abs(s - refStarts[rIdx + 1]);
       if (nextErr < bestErr) bestErr = nextErr;
     }
-    if (bestErr < 0.45) startSum += 1 - bestErr / 0.45;
+    if (bestErr < 0.45) startSum += w * (1 - bestErr / 0.45);
+    startW += w;
+    if (bestErr < 0.48) endSum += 1 - bestErr / 0.48;
   }
-  const startMatch = startSum / tgtScaled.length;
-  return { score: 0.72 * f1 + 0.28 * startMatch, f1 };
+  const startMatch = startW > 0 ? startSum / startW : 0;
+  const endMatch = endSum / tgtScaled.length;
+  const onsetMatch = 0.82 * startMatch + 0.18 * endMatch;
+  return { score: 0.50 * f1 + 0.50 * onsetMatch, f1 };
+}
+
+function refineOffsetWeightedMedianSec(
+  refStarts: number[],
+  tgtScaled: Array<{ s: number; e: number }>,
+  baseOffsetSec: number
+): number {
+  if (refStarts.length === 0 || tgtScaled.length < 4) return baseOffsetSec;
+  const residuals: Array<{ r: number; w: number }> = [];
+  let rIdx = 0;
+  for (let k = 0; k < tgtScaled.length; k++) {
+    const ts = tgtScaled[k].s;
+    const isTurn = k === 0 || ts - tgtScaled[k - 1].e >= 0.4;
+    const w = isTurn ? 2.0 : 1.0;
+    const s = ts + baseOffsetSec;
+    while (rIdx + 1 < refStarts.length && refStarts[rIdx + 1] < s) rIdx++;
+    let bestR = refStarts[rIdx] - s;
+    if (rIdx + 1 < refStarts.length) {
+      const r2 = refStarts[rIdx + 1] - s;
+      if (Math.abs(r2) < Math.abs(bestR)) bestR = r2;
+    }
+    if (Math.abs(bestR) <= 0.45) residuals.push({ r: bestR, w });
+  }
+  if (residuals.length < 3) return baseOffsetSec;
+  residuals.sort((a, b) => a.r - b.r);
+  const med = residuals[Math.floor(residuals.length / 2)].r;
+  const devs = residuals.map((x) => Math.abs(x.r - med)).sort((a, b) => a - b);
+  const mad = devs[Math.floor(devs.length / 2)];
+  const thresh = Math.max(0.08, 2.5 * mad);
+  const filtered = residuals.filter((x) => Math.abs(x.r - med) <= thresh);
+  let totalW = 0;
+  for (let i = 0; i < filtered.length; i++) totalW += filtered[i].w;
+  if (filtered.length === 0 || totalW <= 0) return baseOffsetSec;
+  let acc = 0;
+  for (let i = 0; i < filtered.length; i++) {
+    acc += filtered[i].w;
+    if (acc >= totalW * 0.5) return baseOffsetSec + filtered[i].r;
+  }
+  return baseOffsetSec + filtered[filtered.length - 1].r;
 }
 
 /**
- * 2-stage Multi-Anchor (start/mid/end) Vote Histogram + Continuous Speech-Interval F1
- * + PAL<->NTSC framerate ratio detection + 10ms fine polish.
+ * 3-stage Multi-Anchor (start/mid/end) Vote Histogram + Speech-Onset-Weighted F1
+ * + Weighted-Median Onset Residual Polish + PAL<->NTSC framerate detection (ALL cues, +-360s).
  * alignedTargetTime = targetTime * scale + offsetSec
  */
 export function computeSubtitleOffset(
   targetCues: SubtitleCue[],
   refCues: SubtitleCue[],
-  maxShiftSec = 180
+  maxShiftSec = 360
 ): SyncResult {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   if (targetCues.length < 8 || refCues.length < 8) {
     return { offsetSec: 0, scale: 1, confidence: 0, applied: false, elapsedMs: 0 };
   }
 
-  const rList = subsampleCuesSec(refCues, 350).map((c) => ({ s: c.start, e: c.end }));
-  const tList = subsampleCuesSec(targetCues, 350).map((c) => ({ s: c.start, e: c.end }));
+  const rList = refCues.map((c) => ({ s: c.start, e: c.end })).sort((a, b) => a.s - b.s);
+  const tList = targetCues.map((c) => ({ s: c.start, e: c.end })).sort((a, b) => a.s - b.s);
   const { list: rMerged, total: rTotal } = mergeIntervalsSec(rList.slice());
   if (rTotal < 4) {
     return { offsetSec: 0, scale: 1, confidence: 0, applied: false, elapsedMs: 0 };
@@ -772,8 +844,16 @@ export function computeSubtitleOffset(
     evals.sort((a, b) => b.sc - a.sc);
     if (evals.length > 0) {
       const top = evals[0];
+      const medD = refineOffsetWeightedMedianSec(rStarts, tScaled, top.d);
+      const medR = speechF1ScoreSec(rMerged, rTotal, rStarts, tScaled, medD);
+      if (medR.score >= top.sc - 0.015) {
+        top.d = medD;
+        top.sc = Math.max(top.sc, medR.score);
+        top.f1 = medR.f1;
+      }
+      const polishBase = top.d;
       for (let step = -2; step <= 2; step++) {
-        const d = top.d + step * 0.01;
+        const d = polishBase + step * 0.01;
         const r = speechF1ScoreSec(rMerged, rTotal, rStarts, tScaled, d);
         if (r.score > top.sc) {
           top.sc = r.score;
@@ -803,7 +883,7 @@ export function computeSubtitleOffset(
   const strongMatch = bestF1 >= 0.70 && bestScore >= 0.72 && ratio >= 1.03;
   const normalMatch = bestF1 >= 0.38 && bestScore >= 0.42 && ratio >= 1.15;
   const scaleChanged = Math.abs(bestScale - 1.0) > 0.005;
-  const offsetChanged = Math.abs(bestOffset) >= 0.3;
+  const offsetChanged = Math.abs(bestOffset) >= 0.08;
   const roundedOffset = Math.round(bestOffset * 100) / 100;
   const elapsedMs = Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
 
@@ -981,8 +1061,20 @@ export class LiveWebOsCueSyncer {
     evals.sort((a, b) => b.sc - a.sc);
     const top = evals[0];
     if (!top) return null;
+    const medD = refineOffsetWeightedMedianSec(
+      this.extCues.map((c) => c.start),
+      this.obs.map((c) => ({ s: c.s, e: c.e })),
+      top.d
+    );
+    const medR = evalCand(medD);
+    if (medR.sc >= top.sc - 0.015) {
+      top.d = medD;
+      top.sc = Math.max(top.sc, medR.sc);
+      top.f1 = medR.f1;
+    }
+    const polishBase = top.d;
     for (let step = -2; step <= 2; step++) {
-      const d = top.d + step * 0.02;
+      const d = polishBase + step * 0.01;
       const r = evalCand(d);
       if (r.sc > top.sc) {
         top.sc = r.sc;
@@ -1004,8 +1096,12 @@ export class LiveWebOsCueSyncer {
       (n >= 4 && ((agreesPrev && top.f1 >= 0.48 && top.sc >= 0.5 && ratio >= 1.12 && margin >= 0.07) || (top.f1 >= 0.46 && top.sc >= 0.5 && ratio >= 1.24 && margin >= 0.09) || (n >= 7 && top.f1 >= 0.4 && top.sc >= 0.44 && ratio >= 1.15 && margin >= 0.06)));
     if (!ok) return null;
 
-    this.locked = true;
-    this.offsetSec = Math.abs(top.d) >= 0.28 ? Math.round(top.d * 100) / 100 : 0;
+    const nextOff = Math.abs(top.d) >= 0.08 ? Math.round(top.d * 100) / 100 : 0;
+    if (n >= 6) this.locked = true;
+    if (this.prevTop && Math.abs(nextOff - this.offsetSec) < 0.06 && n > 2 && this.offsetSec !== 0) {
+      return null;
+    }
+    this.offsetSec = nextOff;
     return { offsetSec: this.offsetSec, score: top.sc, cues: n };
   }
 }

@@ -66,10 +66,12 @@ import {
   computeSubtitleOffset,
   decodeSubtitleBytes,
   extractEmbeddedTrackCues,
+  getCachedSyncEntry,
   getCachedSyncOffset,
   LiveWebOsCueSyncer,
   parseSubtitleText,
   rawSubtitleUrl,
+  setCachedSyncEntry,
   setCachedSyncOffset,
   type SubtitleCue,
 } from "./services/subtitleSync";
@@ -696,13 +698,13 @@ export const App: React.FC = () => {
           setSubAutoSyncStatus("");
           return;
         }
-        const res = computeSubtitleOffset(targetCues, refCues);
+        const res = computeSubtitleOffset(targetCues, refCues, 360);
         if (res.applied && !subManualOverrideRef.current) {
           if (Math.abs(res.scale - 1.0) > 0.005) {
             setActiveSubCues(applyScaleToCues(targetCues, res.scale));
           }
           setSubDelaySec(res.offsetSec);
-          if (cacheKey) setCachedSyncOffset(cacheKey, res.offsetSec);
+          if (cacheKey) setCachedSyncEntry(cacheKey, res.offsetSec, res.scale);
           setSubAutoSyncStatus(
             t("player.synced", { offset: `${res.offsetSec >= 0 ? "+" : ""}${res.offsetSec.toFixed(1)}` })
           );
@@ -723,7 +725,7 @@ export const App: React.FC = () => {
         const pool = allSubs || addonSubtitles;
         const curSess = sessionRef.current;
         const cacheKey = curSess ? `${curSess.videoId}:${sub.url}` : "";
-        const cached = cacheKey ? getCachedSyncOffset(cacheKey) : null;
+        const cached = cacheKey ? getCachedSyncEntry(cacheKey) : null;
         const shouldPreSync =
           activeProfile?.settings.autoSyncSubs !== false &&
           cached === null &&
@@ -788,20 +790,23 @@ export const App: React.FC = () => {
         let preSynced = false;
 
         if (cached !== null) {
-          setSubDelaySec(cached);
+          if (Math.abs(cached.scale - 1.0) > 0.005) {
+            finalCues = applyScaleToCues(cues, cached.scale);
+          }
+          setSubDelaySec(cached.offsetSec);
           setSubAutoSyncStatus(
-            t("player.synced_cached", { offset: `${cached >= 0 ? "+" : ""}${cached.toFixed(1)}` })
+            t("player.synced_cached", { offset: `${cached.offsetSec >= 0 ? "+" : ""}${cached.offsetSec.toFixed(1)}` })
           );
           preSynced = true;
           activeSubAutoSyncedRef.current = true;
         } else if (prefetchedRefCues.length >= 8 && activeProfile?.settings.autoSyncSubs !== false) {
-          const syncRes = computeSubtitleOffset(cues, prefetchedRefCues);
+          const syncRes = computeSubtitleOffset(cues, prefetchedRefCues, 360);
           if (syncRes.applied) {
             if (Math.abs(syncRes.scale - 1.0) > 0.005) {
               finalCues = applyScaleToCues(cues, syncRes.scale);
             }
             setSubDelaySec(syncRes.offsetSec);
-            if (cacheKey) setCachedSyncOffset(cacheKey, syncRes.offsetSec);
+            if (cacheKey) setCachedSyncEntry(cacheKey, syncRes.offsetSec, syncRes.scale);
             setSubAutoSyncStatus(
               t("player.synced", { offset: `${syncRes.offsetSec >= 0 ? "+" : ""}${syncRes.offsetSec.toFixed(1)}` })
             );
@@ -840,8 +845,10 @@ export const App: React.FC = () => {
                 setSubAutoSyncStatus(
                   t("player.synced", { offset: `${hit.offsetSec >= 0 ? "+" : ""}${hit.offsetSec.toFixed(1)}` })
                 );
-                anchorTrack?.removeEventListener("cuechange", onCueChange);
-                if (anchorTrack) anchorTrack.mode = "disabled";
+                if (liveSyncer.locked) {
+                  anchorTrack?.removeEventListener("cuechange", onCueChange);
+                  if (anchorTrack) anchorTrack.mode = "disabled";
+                }
                 break;
               }
             }

@@ -172,11 +172,11 @@ const enRefSrt = [
   })
   .join("\n\n");
 
-// Shifted +4.0s relative to reference so Auto-Sync should compute ~ -4.0s!
+// Shifted +4.18s relative to reference with realistic duration jitter so Auto-Sync should compute ~ -4.18s!
 const koLines = [
   "안녕하세요, Alder webOS 테스트 자막입니다.",
   "한국어 SMI 자막이 정상적으로 표시됩니다.",
-  "자동 싱크가 -4.0초 보정을 완료했습니다.",
+  "자동 싱크가 -4.18초 보정을 완료했습니다.",
   "시네빔 Q 프로젝터에서도 선명하게 보입니다.",
   "P2P 토글 버튼 테스트 완료!",
   "다섯 번째 한국어 자막 대사입니다.",
@@ -188,8 +188,8 @@ const koLines = [
 const koSmi =
   "<SAMI><HEAD><TITLE>Korean Test</TITLE></HEAD><BODY>\n" +
   [
-    [5, 7], [7.5, 9.2], [9.8, 11.1], [11.6, 13.0], [13.4, 14.9],
-    [15.2, 16.0], [17.0, 18.5], [19.2, 20.8], [21.4, 23.0], [24.1, 26.0],
+    [5.18, 7.05], [7.68, 9.50], [9.98, 11.15], [11.78, 13.30], [13.58, 15.00],
+    [15.38, 16.25], [17.18, 18.80], [19.38, 20.90], [21.58, 23.25], [24.28, 26.05],
   ]
     .map(
       ([s, e], i) =>

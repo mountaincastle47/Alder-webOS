@@ -249,22 +249,33 @@ describe("Subtitle auto-sync cross-correlation stress tests", () => {
   }
   const ref = baseTimes.map((t, i) => ({ start: t, end: t + 2.2, text: `R${i}` }));
 
-  it("recovers +71.5s, -18.4s, and 0s offsets in <100ms", () => {
-    const plus71 = baseTimes.map((t, i) => ({ start: t - 71.5, end: t - 69.3, text: `T${i}` }));
+  it("recovers +71.5s, -18.4s, +250s, +0.15s, and 0s offsets in <100ms", () => {
+    const plus71 = baseTimes.map((t, i) => ({ start: t - 71.5, end: t - 69.0, text: `T${i}` }));
     const r1 = computeSubtitleOffset(plus71, ref);
     expect(r1.applied).toBe(true);
-    expect(Math.abs(r1.offsetSec - 71.5)).toBeLessThanOrEqual(0.2);
+    expect(Math.abs(r1.offsetSec - 71.5)).toBeLessThanOrEqual(0.05);
     expect(r1.elapsedMs).toBeLessThan(100);
 
-    const minus18 = baseTimes.map((t, i) => ({ start: t + 18.4, end: t + 20.6, text: `T${i}` }));
+    const minus18 = baseTimes.map((t, i) => ({ start: t + 18.4, end: t + 20.35, text: `T${i}` }));
     const r2 = computeSubtitleOffset(minus18, ref);
     expect(r2.applied).toBe(true);
-    expect(Math.abs(r2.offsetSec - -18.4)).toBeLessThanOrEqual(0.2);
+    expect(Math.abs(r2.offsetSec - -18.4)).toBeLessThanOrEqual(0.05);
+
+    const refLate = baseTimes.map((t, i) => ({ start: t + 300, end: t + 302.2, text: `R${i}` }));
+    const plus250 = refLate.map((c, i) => ({ start: c.start - 250, end: c.end - 250 + 0.25, text: `T${i}` }));
+    const rBig = computeSubtitleOffset(plus250, refLate);
+    expect(rBig.applied).toBe(true);
+    expect(Math.abs(rBig.offsetSec - 250)).toBeLessThanOrEqual(0.05);
+
+    const plusSmall = baseTimes.map((t, i) => ({ start: t - 0.15, end: t + 2.05, text: `T${i}` }));
+    const rSmall = computeSubtitleOffset(plusSmall, ref);
+    expect(rSmall.applied).toBe(true);
+    expect(Math.abs(rSmall.offsetSec - 0.15)).toBeLessThanOrEqual(0.05);
 
     const synced = baseTimes.map((t, i) => ({ start: t, end: t + 2.2, text: `T${i}` }));
     const r3 = computeSubtitleOffset(synced, ref);
     expect(r3.applied).toBe(false);
-    expect(Math.abs(r3.offsetSec)).toBeLessThanOrEqual(0.15);
+    expect(Math.abs(r3.offsetSec)).toBeLessThanOrEqual(0.05);
   });
 
   it("handles noisy extra cues without losing lock", () => {
