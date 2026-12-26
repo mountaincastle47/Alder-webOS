@@ -551,22 +551,41 @@ export function findActiveCues(cues: SubtitleCue[], timeSec: number): string[] {
   return active;
 }
 
-function mergeIntervalsSec(intervals: Array<{ s: number; e: number }>): { list: Array<{ s: number; e: number }>; total: number } {
+function subsampleCuesSec<T>(cues: T[], maxCues: number): T[] {
+  if (cues.length <= maxCues) return cues;
+  const step = cues.length / maxCues;
+  const out: T[] = new Array(maxCues);
+  for (let i = 0; i < maxCues; i++) out[i] = cues[Math.floor(i * step)];
+  return out;
+}
+
+function mergeSortedIntervalsSec(
+  intervals: Array<{ s: number; e: number }>,
+  offsetSec = 0
+): { list: Array<{ s: number; e: number }>; total: number } {
   if (intervals.length === 0) return { list: [], total: 0 };
-  intervals.sort((a, b) => a.s - b.s);
-  const out: Array<{ s: number; e: number }> = [{ s: intervals[0].s, e: intervals[0].e }];
+  const out: Array<{ s: number; e: number }> = [
+    { s: intervals[0].s + offsetSec, e: intervals[0].e + offsetSec },
+  ];
   for (let i = 1; i < intervals.length; i++) {
-    const cur = intervals[i];
+    const cs = intervals[i].s + offsetSec;
+    const ce = intervals[i].e + offsetSec;
     const last = out[out.length - 1];
-    if (cur.s <= last.e + 0.02) {
-      if (cur.e > last.e) last.e = cur.e;
+    if (cs <= last.e + 0.02) {
+      if (ce > last.e) last.e = ce;
     } else {
-      out.push({ s: cur.s, e: cur.e });
+      out.push({ s: cs, e: ce });
     }
   }
   let total = 0;
   for (let i = 0; i < out.length; i++) total += out[i].e - out[i].s;
   return { list: out, total };
+}
+
+function mergeIntervalsSec(intervals: Array<{ s: number; e: number }>): { list: Array<{ s: number; e: number }>; total: number } {
+  if (intervals.length === 0) return { list: [], total: 0 };
+  intervals.sort((a, b) => a.s - b.s);
+  return mergeSortedIntervalsSec(intervals, 0);
 }
 
 function speechF1ScoreSec(
@@ -577,8 +596,7 @@ function speechF1ScoreSec(
   offsetSec: number
 ): { score: number; f1: number } {
   if (refMerged.length === 0 || tgtScaled.length === 0) return { score: 0, f1: 0 };
-  const shifted = tgtScaled.map((c) => ({ s: c.s + offsetSec, e: c.e + offsetSec }));
-  const { list: tMerged, total: tTotal } = mergeIntervalsSec(shifted);
+  const { list: tMerged, total: tTotal } = mergeSortedIntervalsSec(tgtScaled, offsetSec);
 
   let overlap = 0;
   let i = 0;
@@ -625,8 +643,8 @@ export function computeSubtitleOffset(
     return { offsetSec: 0, scale: 1, confidence: 0, applied: false, elapsedMs: 0 };
   }
 
-  const rList = refCues.slice(0, 600).map((c) => ({ s: c.start, e: c.end }));
-  const tList = targetCues.slice(0, 600).map((c) => ({ s: c.start, e: c.end }));
+  const rList = subsampleCuesSec(refCues, 350).map((c) => ({ s: c.start, e: c.end }));
+  const tList = subsampleCuesSec(targetCues, 350).map((c) => ({ s: c.start, e: c.end }));
   const { list: rMerged, total: rTotal } = mergeIntervalsSec(rList.slice());
   if (rTotal < 4) {
     return { offsetSec: 0, scale: 1, confidence: 0, applied: false, elapsedMs: 0 };
@@ -709,14 +727,15 @@ export function computeSubtitleOffset(
     }
     if (si === 0 && !candidates.some((c) => Math.abs(c) < 1.2)) candidates.push(0);
 
-    const evals: Array<{ d: number; sc: number; f1: number }> = [];
+    // Coarse-to-fine: 100ms sweep -> top 2 at 25ms -> winner at 10ms
+    const coarseEvals: Array<{ d: number; sc: number; f1: number }> = [];
     for (let ci = 0; ci < candidates.length; ci++) {
       const cand = candidates[ci];
       let locSc = -1;
       let locF1 = 0;
       let locD = cand;
-      for (let step = -8; step <= 8; step++) {
-        const d = cand + step * 0.05;
+      for (let step = -3; step <= 3; step++) {
+        const d = cand + step * 0.1;
         const r = speechF1ScoreSec(rMerged, rTotal, rStarts, tScaled, d);
         if (r.score > locSc) {
           locSc = r.score;
@@ -724,22 +743,44 @@ export function computeSubtitleOffset(
           locD = d;
         }
       }
-      const base = locD;
-      for (let step = -4; step <= 4; step++) {
-        const d = base + step * 0.01;
-        const r = speechF1ScoreSec(rMerged, rTotal, rStarts, tScaled, d);
-        if (r.score > locSc) {
-          locSc = r.score;
-          locF1 = r.f1;
-          locD = d;
+      coarseEvals.push({ d: locD, sc: locSc, f1: locF1 });
+    }
+
+    coarseEvals.sort((a, b) => b.sc - a.sc);
+    const evals: Array<{ d: number; sc: number; f1: number }> = [];
+    for (let ci = 0; ci < coarseEvals.length; ci++) {
+      const ce = coarseEvals[ci];
+      if (ci < 2) {
+        let locSc = ce.sc;
+        let locF1 = ce.f1;
+        let locD = ce.d;
+        for (let step = -3; step <= 3; step++) {
+          const d = ce.d + step * 0.025;
+          const r = speechF1ScoreSec(rMerged, rTotal, rStarts, tScaled, d);
+          if (r.score > locSc) {
+            locSc = r.score;
+            locF1 = r.f1;
+            locD = d;
+          }
         }
+        evals.push({ d: locD, sc: locSc, f1: locF1 });
+      } else {
+        evals.push(ce);
       }
-      evals.push({ d: locD, sc: locSc, f1: locF1 });
     }
 
     evals.sort((a, b) => b.sc - a.sc);
     if (evals.length > 0) {
       const top = evals[0];
+      for (let step = -2; step <= 2; step++) {
+        const d = top.d + step * 0.01;
+        const r = speechF1ScoreSec(rMerged, rTotal, rStarts, tScaled, d);
+        if (r.score > top.sc) {
+          top.sc = r.score;
+          top.f1 = r.f1;
+          top.d = d;
+        }
+      }
       const runner = evals.slice(1).find((e) => Math.abs(e.d - top.d) >= 1.5);
       const second = runner ? runner.sc : 0;
       if (top.sc > bestScore) {
@@ -773,4 +814,198 @@ export function computeSubtitleOffset(
     applied: (strongMatch || normalMatch) && (scaleChanged || offsetChanged),
     elapsedMs,
   };
+}
+
+/**
+ * Lightweight progressive 2-3 cue sequence fingerprinter for HTML5 `<video>.textTracks`
+ * on LG webOS when no hash-matched reference addon subtitle is available.
+ */
+export class LiveWebOsCueSyncer {
+  private extCues: SubtitleCue[] = [];
+  private obs: Array<{ s: number; e: number }> = [];
+  private prevTop: { d: number; n: number } | null = null;
+  public locked = false;
+  public offsetSec = 0;
+
+  loadExternal(cues: SubtitleCue[]) {
+    this.extCues = cues.slice().sort((a, b) => a.start - b.start);
+    this.reset();
+  }
+
+  reset() {
+    this.obs = [];
+    this.prevTop = null;
+    this.locked = false;
+    this.offsetSec = 0;
+  }
+
+  onEmbeddedCue(startSec: number, endSec: number): { offsetSec: number; score: number; cues: number } | null {
+    if (this.locked || this.extCues.length < 5) return null;
+    if (!Number.isFinite(startSec) || startSec < 0) return null;
+    const end = Number.isFinite(endSec) && endSec > startSec + 0.08 ? endSec : startSec + 1.8;
+    if (end - startSec > 25) return null;
+
+    if (this.obs.some((c) => Math.abs(c.s - startSec) < 0.08)) return null;
+    if (this.obs.length > 0) {
+      const last = this.obs[this.obs.length - 1].s;
+      if (startSec < last - 2 || startSec > last + 45) {
+        this.obs = [];
+        this.prevTop = null;
+      }
+    }
+    this.obs.push({ s: startSec, e: end });
+    if (this.obs.length > 16) this.obs.shift();
+
+    const n = this.obs.length;
+    if (n < 2) return null;
+    const span = this.obs[n - 1].e - this.obs[0].s;
+    if ((n === 2 && span < 2.2) || (n === 3 && span < 3.5) || (n >= 4 && span < 4.8)) return null;
+
+    const maxShift = 180;
+    const binSec = 0.1;
+    const numBins = Math.floor((maxShift * 2) / binSec) + 1;
+    const bins = new Float64Array(numBins);
+    const smooth = new Float64Array(numBins);
+
+    for (let i = 0; i < n; i++) {
+      const e = this.obs[i];
+      const em = (e.s + e.e) * 0.5;
+      for (let j = 0; j < this.extCues.length; j++) {
+        const k = this.extCues[j];
+        if (k.start < e.s - maxShift - 5) continue;
+        if (k.start > e.s + maxShift + 5) break;
+        const km = (k.start + k.end) * 0.5;
+        const pairs = [
+          [e.s - k.start, 2.0],
+          [em - km, 1.5],
+          [e.e - k.end, 1.0],
+        ];
+        for (let p = 0; p < pairs.length; p++) {
+          const d = pairs[p][0];
+          if (Math.abs(d) <= maxShift) {
+            const idx = Math.floor((d + maxShift + binSec * 0.5) / binSec);
+            if (idx >= 0 && idx < numBins) bins[idx] += pairs[p][1];
+          }
+        }
+      }
+    }
+
+    for (let b = 0; b < numBins; b++) {
+      let v = bins[b];
+      if (b >= 1) v += 0.75 * bins[b - 1];
+      if (b + 1 < numBins) v += 0.75 * bins[b + 1];
+      if (b >= 2) v += 0.25 * bins[b - 2];
+      if (b + 2 < numBins) v += 0.25 * bins[b + 2];
+      smooth[b] = v;
+    }
+
+    const peaks: Array<{ d: number; v: number }> = [];
+    const minPeak = n === 2 ? 4.0 : 2.0;
+    for (let b = 1; b < numBins - 1; b++) {
+      if (smooth[b] >= minPeak && smooth[b] >= smooth[b - 1] && smooth[b] >= smooth[b + 1]) {
+        peaks.push({ d: b * binSec - maxShift, v: smooth[b] });
+      }
+    }
+    peaks.sort((a, b) => b.v - a.v);
+
+    const cands: number[] = [];
+    for (const p of peaks) {
+      if (!cands.some((c) => Math.abs(c - p.d) < 1.2)) {
+        cands.push(p.d);
+        if (cands.length >= 6) break;
+      }
+    }
+    if (!cands.some((c) => Math.abs(c) < 1.2)) cands.push(0);
+
+    const obsMerged = mergeIntervalsSec(this.obs.map((c) => ({ s: c.s, e: c.e })));
+    const obsStarts = this.obs.map((c) => c.s);
+    const winLo = this.obs[0].s - 1.8;
+    const winHi = this.obs[n - 1].e + 1.8;
+
+    const evalCand = (d: number) => {
+      const shifted: Array<{ s: number; e: number }> = [];
+      for (let j = 0; j < this.extCues.length; j++) {
+        const ks = this.extCues[j].start + d;
+        if (ks > winHi) break;
+        const ke = this.extCues[j].end + d;
+        if (ke >= winLo) {
+          const cs = Math.max(ks, winLo);
+          const ce = Math.min(ke, winHi);
+          if (ce > cs) shifted.push({ s: cs, e: ce });
+        }
+      }
+      if (shifted.length === 0) return { sc: 0, f1: 0 };
+      const km = mergeSortedIntervalsSec(shifted, 0);
+      let overlap = 0;
+      let i = 0;
+      let j = 0;
+      while (i < obsMerged.list.length && j < km.list.length) {
+        const a = obsMerged.list[i];
+        const b = km.list[j];
+        const s = a.s > b.s ? a.s : b.s;
+        const e = a.e < b.e ? a.e : b.e;
+        if (e > s) overlap += e - s;
+        if (a.e < b.e) i++;
+        else j++;
+      }
+      const f1 = (2 * overlap) / (obsMerged.total + km.total + 1e-6);
+      let startSum = 0;
+      for (let oi = 0; oi < obsStarts.length; oi++) {
+        const es = obsStarts[oi];
+        let best = 999;
+        for (let si = 0; si < shifted.length; si++) {
+          const err = Math.abs(es - shifted[si].s);
+          if (err < best) best = err;
+        }
+        if (best < 0.42) startSum += 1 - best / 0.42;
+      }
+      const edge = startSum / obsStarts.length;
+      return { sc: 0.65 * f1 + 0.35 * edge, f1 };
+    };
+
+    const evals = cands.map((cd) => {
+      let bestD = cd;
+      let bestSc = -1;
+      let bestF1 = 0;
+      for (let step = -3; step <= 3; step++) {
+        const d = cd + step * 0.1;
+        const r = evalCand(d);
+        if (r.sc > bestSc) {
+          bestSc = r.sc;
+          bestF1 = r.f1;
+          bestD = d;
+        }
+      }
+      return { d: bestD, sc: bestSc, f1: bestF1 };
+    });
+    evals.sort((a, b) => b.sc - a.sc);
+    const top = evals[0];
+    if (!top) return null;
+    for (let step = -2; step <= 2; step++) {
+      const d = top.d + step * 0.02;
+      const r = evalCand(d);
+      if (r.sc > top.sc) {
+        top.sc = r.sc;
+        top.f1 = r.f1;
+        top.d = d;
+      }
+    }
+
+    const runner = evals.slice(1).find((e) => Math.abs(e.d - top.d) >= 2.2);
+    const second = runner ? runner.sc : 0;
+    const ratio = top.sc / Math.max(second, 0.05);
+    const margin = top.sc - second;
+    const agreesPrev = this.prevTop !== null && this.prevTop.n === n - 1 && Math.abs(top.d - this.prevTop.d) <= 0.3;
+    this.prevTop = { d: top.d, n };
+
+    const ok =
+      (n === 2 && top.f1 >= 0.74 && top.sc >= 0.76 && ratio >= 1.48 && margin >= 0.2) ||
+      (n === 3 && ((agreesPrev && top.f1 >= 0.56 && top.sc >= 0.58 && ratio >= 1.15 && margin >= 0.08) || (top.f1 >= 0.62 && top.sc >= 0.64 && ratio >= 1.32 && margin >= 0.14))) ||
+      (n >= 4 && ((agreesPrev && top.f1 >= 0.48 && top.sc >= 0.5 && ratio >= 1.12 && margin >= 0.07) || (top.f1 >= 0.46 && top.sc >= 0.5 && ratio >= 1.24 && margin >= 0.09) || (n >= 7 && top.f1 >= 0.4 && top.sc >= 0.44 && ratio >= 1.15 && margin >= 0.06)));
+    if (!ok) return null;
+
+    this.locked = true;
+    this.offsetSec = Math.abs(top.d) >= 0.28 ? Math.round(top.d * 100) / 100 : 0;
+    return { offsetSec: this.offsetSec, score: top.sc, cues: n };
+  }
 }

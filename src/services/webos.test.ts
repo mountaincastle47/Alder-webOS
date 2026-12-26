@@ -21,6 +21,7 @@ import {
   decodeSubtitleBytes,
   findActiveCues,
   getCachedSyncOffset,
+  LiveWebOsCueSyncer,
   parseSmi,
   parseSrtOrVtt,
   sanitizeSrtOrVtt,
@@ -418,5 +419,42 @@ describe("Complete Korean (한국어) i18n anti-leakage & P2P toggle tests", () 
     expect(parsed).toHaveLength(1);
     expect(parsed[0].text).toBe("Hello world");
     expect(parsed[0].start).toBeCloseTo(2520.1, 1);
+  });
+
+  it("fast 2000-cue computeSubtitleOffset and LiveWebOsCueSyncer converge quickly", () => {
+    const refCues = [];
+    const shiftedCues = [];
+    let t = 30;
+    for (let i = 0; i < 2000; i++) {
+      const gap = i % 7 === 0 ? 5.5 + ((i * 137) % 60) / 10 : 0.3 + ((i * 97) % 17) / 10;
+      t += gap;
+      const dur = 1.4 + ((i * 193) % 22) / 10;
+      refCues.push({ start: t, end: t + dur, text: `R${i}` });
+      const ts = t - 32.83;
+      if (ts > 0) shiftedCues.push({ start: ts, end: ts + dur, text: `T${i}` });
+      t += dur;
+    }
+    const t0 = performance.now();
+    const res = computeSubtitleOffset(shiftedCues, refCues);
+    const elapsed = performance.now() - t0;
+    expect(res.applied).toBe(true);
+    expect(Math.abs(res.offsetSec - 32.83)).toBeLessThanOrEqual(0.2);
+    expect(elapsed).toBeLessThan(120);
+
+    const live = new LiveWebOsCueSyncer();
+    live.loadExternal(shiftedCues);
+    let lockedAt = -1;
+    for (let i = 40; i < 50; i++) {
+      const hit = live.onEmbeddedCue(refCues[i].start, refCues[i].end);
+      if (hit && lockedAt < 0) lockedAt = i - 39;
+    }
+    expect(lockedAt).toBeGreaterThanOrEqual(2);
+    expect(lockedAt).toBeLessThanOrEqual(5);
+    expect(Math.abs(live.offsetSec - 32.83)).toBeLessThanOrEqual(0.3);
+
+    const liveSynced = new LiveWebOsCueSyncer();
+    liveSynced.loadExternal(refCues);
+    for (let i = 40; i < 50; i++) liveSynced.onEmbeddedCue(refCues[i].start, refCues[i].end);
+    expect(liveSynced.offsetSec).toBe(0);
   });
 });
