@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_RPDB_KEY, resolvePosterWithRatings } from "./metadata";
 import { pickBestAudioTrackIndex } from "./audioSelector";
 import { callLunaFetch, isWebOS } from "./http";
 import { sha256HexFallback } from "./profiles";
@@ -553,5 +554,36 @@ describe("Continue Watching Deduplication & Removal", () => {
       { id: "tmdb:1368337", type: "movie", name: "The Odyssey" }
     );
     expect(stable.id).toBe("tt33764258");
+  });
+});
+
+describe("Universal RPDB Poster Ratings", () => {
+  it("rewrites IMDb and TMDB posters to RPDB with clean fallback when enabled", () => {
+    const imdb = resolvePosterWithRatings(
+      { id: "tt1160419", type: "movie", poster: "https://images.metahub.space/poster/medium/tt1160419/img" },
+      { enabled: true }
+    );
+    expect(imdb.src).toBe(`https://api.ratingposterdb.com/${DEFAULT_RPDB_KEY}/imdb/poster-default/tt1160419.jpg`);
+    expect(imdb.fallback).toBe("https://images.metahub.space/poster/medium/tt1160419/img");
+
+    const tmdbSeries = resolvePosterWithRatings(
+      { id: "tmdb:63247", type: "series", poster: "https://image.tmdb.org/t/p/w500/abc.jpg" },
+      { enabled: true, apiKey: "custom-key" }
+    );
+    expect(tmdbSeries.src).toBe("https://api.ratingposterdb.com/custom-key/tmdb/poster-default/series-63247.jpg");
+    expect(tmdbSeries.fallback).toBe("https://image.tmdb.org/t/p/w500/abc.jpg");
+  });
+
+  it("strips existing RPDB poster URLs to clean MetaHub posters when disabled", () => {
+    const clean = resolvePosterWithRatings(
+      {
+        id: "tt33764258",
+        type: "movie",
+        poster: "https://api.ratingposterdb.com/t0-free-rpdb/imdb/poster-default/tt33764258.jpg",
+      },
+      { enabled: false }
+    );
+    expect(clean.src).toBe("https://images.metahub.space/poster/medium/tt33764258/img");
+    expect(clean.fallback).toBe("https://api.ratingposterdb.com/t0-free-rpdb/imdb/poster-default/tt33764258.jpg");
   });
 });

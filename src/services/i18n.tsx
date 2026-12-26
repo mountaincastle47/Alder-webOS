@@ -80,6 +80,11 @@ export const TRANSLATIONS = {
     // Home
     "home.featured_tonight": "Featured Tonight",
     "home.continue_watching": "Continue Watching",
+    "settings.poster_ratings_title": "Poster Ratings Bar (RPDB)",
+    "settings.poster_ratings_desc": "Show IMDb, Metacritic, and Rotten Tomatoes badges on every poster",
+    "settings.rpdb_key_title": "RPDB API Key (Optional)",
+    "settings.rpdb_key_desc": "Leave blank to use the free built-in rating posters, or enter your own RPDB key",
+    "settings.rpdb_placeholder": "Optional RPDB key (free tier built-in)",
     "cw.remove": "Remove from Continue Watching",
     "cw.removed_toast": "Removed “{name}” from Continue Watching",
     "cw.menu_hint": "Hold OK for options",
@@ -407,6 +412,11 @@ export const TRANSLATIONS = {
     // 홈
     "home.featured_tonight": "오늘의 추천",
     "home.continue_watching": "이어서 보기",
+    "settings.poster_ratings_title": "포스터 평점 바 (RPDB)",
+    "settings.poster_ratings_desc": "모든 포스터 하단에 IMDb·메타크리틱·로튼 토마토 평점을 표시합니다",
+    "settings.rpdb_key_title": "RPDB API 키 (선택)",
+    "settings.rpdb_key_desc": "비워두면 무료 기본 평점 포스터를 사용하며, 개인 RPDB 키를 입력할 수도 있습니다",
+    "settings.rpdb_placeholder": "선택 입력 (무료 기본 키 내장)",
     "cw.remove": "이어서 보기에서 제거",
     "cw.removed_toast": "“{name}”을(를) 이어서 보기에서 제거했습니다",
     "cw.menu_hint": "OK 길게 눌러 옵션 열기",

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Play, X } from "lucide-react";
 import { useI18n } from "../services/i18n";
+import { resolvePosterWithRatings } from "../services/metadata";
 import type { MetaPreview } from "../services/types";
 
 interface Props {
@@ -8,6 +9,8 @@ interface Props {
   wide?: boolean;
   autoFocus?: boolean;
   hideRatings?: boolean;
+  posterRatings?: boolean;
+  rpdbApiKey?: string;
   onFocusItem?: (item: MetaPreview) => void;
   onOpen: (item: MetaPreview) => void;
   onPlay: (item: MetaPreview) => void;
@@ -23,20 +26,32 @@ interface Props {
  * - Hold OK/Enter (>= 600ms) opens SourcesModal when onLongPress is provided
  */
 export const PosterCard: React.FC<Props> = React.memo(
-  ({ item, wide, autoFocus, hideRatings, onFocusItem, onOpen, onPlay, onLongPress, onRemoveContinue }) => {
+  ({ item, wide, autoFocus, hideRatings, posterRatings, rpdbApiKey, onFocusItem, onOpen, onPlay, onLongPress, onRemoveContinue }) => {
     const { t } = useI18n();
+    const [useFallback, setUseFallback] = useState(false);
     const [imgFailed, setImgFailed] = useState(false);
     const holdTimerRef = React.useRef<number | undefined>(undefined);
     const holdFiredRef = React.useRef(false);
-    const imgSrc = wide ? item.background || item.poster : item.poster || item.background;
+    const resolvedPoster = resolvePosterWithRatings(item, {
+      enabled: !hideRatings && posterRatings !== false,
+      apiKey: rpdbApiKey,
+    });
+    const primarySrc = wide ? item.background || resolvedPoster.src : resolvedPoster.src || item.background;
+    const fallbackSrc = wide
+      ? item.background
+        ? undefined
+        : resolvedPoster.fallback
+      : resolvedPoster.fallback;
+    const imgSrc = useFallback && fallbackSrc ? fallbackSrc : primarySrc;
     const progressPct =
       item._progress && item._progress.duration > 0
         ? Math.min(100, Math.round((item._progress.timeOffset / item._progress.duration) * 100))
         : 0;
 
     useEffect(() => {
+      setUseFallback(false);
       setImgFailed(false);
-    }, [imgSrc]);
+    }, [primarySrc, fallbackSrc]);
 
     const typeLabel = item.type === "series" ? t("common.series") : t("common.films");
     const subLine =
@@ -113,7 +128,13 @@ export const PosterCard: React.FC<Props> = React.memo(
               alt={item.name}
               loading="lazy"
               decoding="async"
-              onError={() => setImgFailed(true)}
+              onError={() => {
+                if (!useFallback && fallbackSrc && fallbackSrc !== imgSrc) {
+                  setUseFallback(true);
+                } else {
+                  setImgFailed(true);
+                }
+              }}
             />
           ) : (
             <div style={{ padding: 14, fontSize: 13, color: "var(--text-muted)" }}>{item.name}</div>

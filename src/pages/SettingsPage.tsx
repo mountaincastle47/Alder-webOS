@@ -3,7 +3,7 @@ import { Trash2 } from "lucide-react";
 import { LanguageDropdown } from "../components/LanguageDropdown";
 import { isWebOS } from "../services/http";
 import { useI18n } from "../services/i18n";
-import { verifyMdblistApiKey, verifyTmdbApiKey } from "../services/metadata";
+import { verifyMdblistApiKey, verifyRpdbApiKey, verifyTmdbApiKey } from "../services/metadata";
 import { deleteProfile } from "../services/profiles";
 import { checkForUpdate, CURRENT_VERSION, type UpdateCheckResult } from "../services/updater";
 import type {
@@ -53,10 +53,13 @@ export const SettingsPage: React.FC<Props> = ({
 
   const [tmdbDraft, setTmdbDraft] = useState(profile.settings.tmdbApiKey);
   const [mdblistDraft, setMdblistDraft] = useState(profile.settings.mdblistApiKey);
+  const [rpdbDraft, setRpdbDraft] = useState(profile.settings.rpdbApiKey || "");
   const [tmdbMsg, setTmdbMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [mdblistMsg, setMdblistMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [rpdbMsg, setRpdbMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [verifyingTmdb, setVerifyingTmdb] = useState(false);
   const [verifyingMdblist, setVerifyingMdblist] = useState(false);
+  const [verifyingRpdb, setVerifyingRpdb] = useState(false);
 
   const [nameDraft, setNameDraft] = useState(profile.name);
   const [nameSaved, setNameSaved] = useState(false);
@@ -67,8 +70,9 @@ export const SettingsPage: React.FC<Props> = ({
   useEffect(() => {
     setTmdbDraft(profile.settings.tmdbApiKey);
     setMdblistDraft(profile.settings.mdblistApiKey);
+    setRpdbDraft(profile.settings.rpdbApiKey || "");
     setNameDraft(profile.name);
-  }, [profile.id, profile.name, profile.settings.tmdbApiKey, profile.settings.mdblistApiKey]);
+  }, [profile.id, profile.name, profile.settings.tmdbApiKey, profile.settings.mdblistApiKey, profile.settings.rpdbApiKey]);
 
   const s = profile.settings;
   const lunaActive = isWebOS();
@@ -519,6 +523,70 @@ export const SettingsPage: React.FC<Props> = ({
               <option value="both">{t("settings.ratings_both")}</option>
               <option value="all">{t("settings.ratings_all")}</option>
             </select>
+          </div>
+
+          <div className="setting-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>{t("settings.poster_ratings_title")}</div>
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                {t("settings.poster_ratings_desc")}
+              </div>
+            </div>
+            <TvSwitch
+              lang={lang}
+              checked={s.posterRatings !== false && s.ratingsDisplay !== "off"}
+              onToggle={() => onUpdateSettings({ posterRatings: !(s.posterRatings !== false) })}
+            />
+          </div>
+
+          <div className="setting-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>{t("settings.rpdb_key_title")}</div>
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                {t("settings.rpdb_key_desc")}
+              </div>
+              {rpdbMsg && (
+                <div style={{ fontSize: 12, color: rpdbMsg.ok ? "#4ade80" : "#f87171", marginTop: 4 }}>
+                  {rpdbMsg.text}
+                </div>
+              )}
+            </div>
+            <div style={{ display: "flex", alignItems: "center" }}>
+              <input
+                className="input-field"
+                type="password"
+                placeholder={t("settings.rpdb_placeholder")}
+                value={rpdbDraft}
+                onChange={(e) => {
+                  setRpdbDraft(e.target.value);
+                  setRpdbMsg(null);
+                }}
+                style={{ marginRight: 8 }}
+              />
+              <button
+                className="btn-secondary"
+                disabled={verifyingRpdb}
+                onClick={async () => {
+                  const key = rpdbDraft.trim();
+                  if (!key) {
+                    onUpdateSettings({ rpdbApiKey: "" });
+                    setRpdbMsg({ ok: true, text: t("common.clear") });
+                    return;
+                  }
+                  setVerifyingRpdb(true);
+                  const res = await verifyRpdbApiKey(key);
+                  setVerifyingRpdb(false);
+                  if (res.ok) {
+                    onUpdateSettings({ rpdbApiKey: key });
+                    setRpdbMsg({ ok: true, text: t("common.verified_saved") });
+                  } else {
+                    setRpdbMsg({ ok: false, text: res.error || t("common.invalid_key") });
+                  }
+                }}
+              >
+                {verifyingRpdb ? t("common.checking") : t("common.verify")}
+              </button>
+            </div>
           </div>
 
           <div className="setting-row">
