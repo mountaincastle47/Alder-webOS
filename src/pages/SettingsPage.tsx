@@ -77,7 +77,7 @@ export const SettingsPage: React.FC<Props> = ({
 
   const s = profile.settings;
   const lunaActive = isWebOS();
-  const p2pOff = s.disableP2P !== false;
+  const p2pOff = !__NO_P2P__ && s.disableP2P !== false;
 
   const handleAppLangChange = (next: "ko" | "en") => {
     setLang(next);
@@ -108,22 +108,37 @@ export const SettingsPage: React.FC<Props> = ({
 
       {tab === "playback" && (
         <div className="settings-section">
-          <div className="setting-row">
-            <div>
-              <div style={{ fontWeight: 600 }}>{t("p2p.setting_title")}</div>
-              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                {t("p2p.setting_desc")}
+          {__NO_P2P__ ? (
+            <div className="setting-row">
+              <div>
+                <div style={{ fontWeight: 600 }}>{t("settings.direct_only_title")}</div>
+                <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                  {t("settings.direct_only_desc")}
+                </div>
               </div>
+              <span className="direct-only-badge">
+                <span className="status-dot" />
+                {t("settings.direct_only_badge")}
+              </span>
             </div>
-            <button
-              type="button"
-              className={`p2p-toggle-btn ${p2pOff ? "off" : "on"}`}
-              onClick={() => onUpdateSettings({ disableP2P: !p2pOff })}
-            >
-              <span className="status-dot" />
-              {p2pOff ? t("p2p.off_label") : t("p2p.on_label")}
-            </button>
-          </div>
+          ) : (
+            <div className="setting-row">
+              <div>
+                <div style={{ fontWeight: 600 }}>{t("p2p.setting_title")}</div>
+                <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                  {t("p2p.setting_desc")}
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`p2p-toggle-btn ${p2pOff ? "off" : "on"}`}
+                onClick={() => onUpdateSettings({ disableP2P: !p2pOff })}
+              >
+                <span className="status-dot" />
+                {p2pOff ? t("p2p.off_label") : t("p2p.on_label")}
+              </button>
+            </div>
+          )}
 
           <div className="setting-row">
             <div>
@@ -730,19 +745,21 @@ export const SettingsPage: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="setting-row">
-            <div>
-              <div style={{ fontWeight: 600 }}>{t("settings.server_url_title")}</div>
-              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                {t("settings.server_url_desc")}
+          {!__NO_P2P__ && (
+            <div className="setting-row">
+              <div>
+                <div style={{ fontWeight: 600 }}>{t("settings.server_url_title")}</div>
+                <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                  {t("settings.server_url_desc")}
+                </div>
               </div>
+              <input
+                className="input-field"
+                value={s.streamingServerUrl || ""}
+                onChange={(e) => onUpdateSettings({ streamingServerUrl: e.target.value })}
+              />
             </div>
-            <input
-              className="input-field"
-              value={s.streamingServerUrl}
-              onChange={(e) => onUpdateSettings({ streamingServerUrl: e.target.value })}
-            />
-          </div>
+          )}
 
           <div className="setting-row">
             <div>

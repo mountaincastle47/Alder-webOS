@@ -999,13 +999,18 @@ export const App: React.FC = () => {
     setFailoverBanner(t("player.loading_next", { label: nextEpPreview.label }));
     try {
       const raw = await fetchStreams(addons, sess.item.type, nextEpPreview.videoId);
-      const ranked = rankStreams(raw, activeProfile.settings.streamPreference, activeProfile.settings.streamingServerUrl, {
-        disableP2P: activeProfile.settings.disableP2P !== false,
-        webosCodecSafe: activeProfile.settings.webosCodecSafe !== false,
-        sortOrder: activeProfile.settings.streamSortOrder,
-        videoId: nextEpPreview.videoId,
-        titleName: sess.item.name,
-      });
+      const ranked = rankStreams(
+        raw,
+        activeProfile.settings.streamPreference,
+        __NO_P2P__ ? undefined : activeProfile.settings.streamingServerUrl,
+        {
+          ...(__NO_P2P__ ? {} : { disableP2P: activeProfile.settings.disableP2P !== false }),
+          webosCodecSafe: activeProfile.settings.webosCodecSafe !== false,
+          sortOrder: activeProfile.settings.streamSortOrder,
+          videoId: nextEpPreview.videoId,
+          titleName: sess.item.name,
+        }
+      );
       if (ranked.length === 0) {
         showToast(t("player.next_no_streams"));
         setFailoverBanner(null);
@@ -1370,9 +1375,9 @@ export const App: React.FC = () => {
         const ranked = rankStreams(
           raw,
           activeProfile.settings.streamPreference,
-          activeProfile.settings.streamingServerUrl,
+          __NO_P2P__ ? undefined : activeProfile.settings.streamingServerUrl,
           {
-            disableP2P: activeProfile.settings.disableP2P !== false,
+            ...(__NO_P2P__ ? {} : { disableP2P: activeProfile.settings.disableP2P !== false }),
             webosCodecSafe: activeProfile.settings.webosCodecSafe !== false,
             sortOrder: activeProfile.settings.streamSortOrder,
             videoId,
@@ -1741,24 +1746,28 @@ export const App: React.FC = () => {
           title={sourcesModal.item.name}
           streams={sourcesModal.streams}
           loading={sourcesModal.loading}
-          disableP2P={activeProfile.settings.disableP2P !== false}
-          onToggleP2P={() => {
-            const nextDisable = !(activeProfile.settings.disableP2P !== false);
-            handleUpdateSettings({ disableP2P: nextDisable });
-            const reRanked = rankStreams(
-              sourcesModal.rawStreams,
-              activeProfile.settings.streamPreference,
-              activeProfile.settings.streamingServerUrl,
-              {
-                disableP2P: nextDisable,
-                webosCodecSafe: activeProfile.settings.webosCodecSafe !== false,
-                sortOrder: activeProfile.settings.streamSortOrder,
-                videoId: sourcesModal.videoId,
-                titleName: sourcesModal.item.name,
-              }
-            );
-            setSourcesModal({ ...sourcesModal, streams: reRanked });
-          }}
+          {...(__NO_P2P__
+            ? {}
+            : {
+                disableP2P: activeProfile.settings.disableP2P !== false,
+                onToggleP2P: () => {
+                  const nextDisable = !(activeProfile.settings.disableP2P !== false);
+                  handleUpdateSettings({ disableP2P: nextDisable });
+                  const reRanked = rankStreams(
+                    sourcesModal.rawStreams,
+                    activeProfile.settings.streamPreference,
+                    activeProfile.settings.streamingServerUrl,
+                    {
+                      disableP2P: nextDisable,
+                      webosCodecSafe: activeProfile.settings.webosCodecSafe !== false,
+                      sortOrder: activeProfile.settings.streamSortOrder,
+                      videoId: sourcesModal.videoId,
+                      titleName: sourcesModal.item.name,
+                    }
+                  );
+                  setSourcesModal({ ...sourcesModal, streams: reRanked });
+                },
+              })}
           onClose={() => setSourcesModal(null)}
           onPick={(idx) => {
             const m = sourcesModal;

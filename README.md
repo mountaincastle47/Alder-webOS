@@ -8,6 +8,19 @@ Targeted and tuned for **LG CineBeam Q (`HU710PB-GL`, software `03.00.30` / webO
 
 ---
 
+## Two Editions (Single Repo)
+
+Both editions are built from this single repository and can be installed **side-by-side** on the same LG TV / projector:
+
+| Edition | IPK Artifact | App / Service ID | Behavior |
+|---|---|---|---|
+| **Alder (Standard)** | `com.mountaincastle47.alder_<version>_all.ipk` | `com.mountaincastle47.alder` | Includes P2P toggle (off by default) & optional external streaming server URL |
+| **Alder Direct (`--no-p2p`)** | `com.mountaincastle47.alderdirect_<version>_all.ipk` | `com.mountaincastle47.alderdirect` | **Zero-P2P build** — all P2P/torrent/streaming-server code is stripped at build time and audited in CI. Unconditionally rejects `infoHash`, `magnet:`, `udp://`, `bittorrent://`, and non-HTTP(S) URLs. |
+
+*(Previously maintained separately as `mountaincastle47/Alder-webOS-NoP2P`, now consolidated here.)*
+
+---
+
 ## Features
 
 - **Complete Korean (`한국어`) & English UI:** Instant `한국어 / English` switcher on both the Profile Picker and Settings. 100% localized screens, menus, genres, language names, codec warnings, toasts, and player overlay — plus auto-defaulting `#1 한국어` subtitles when creating a profile in Korean mode.
@@ -60,12 +73,15 @@ Targeted and tuned for **LG CineBeam Q (`HU710PB-GL`, software `03.00.30` / webO
 
 ```bash
 npm install
-npm test
-npm run package:ipk
-npm run test:ipk   # Unpacks & virtually runs the actual .ipk with PalmServiceBridge + test MP4
+npm test                  # Runs unit tests for BOTH standard and --no-p2p flavors
+npm run package:ipk       # Builds Standard (.ipk) -> release/com.mountaincastle47.alder_<version>_all.ipk
+npm run package:ipk:nop2p # Builds Zero-P2P (.ipk) -> release/com.mountaincastle47.alderdirect_<version>_all.ipk
+npm run package:ipk:all   # Builds & audits BOTH .ipk artifacts
+npm run test:ipk          # Unpacks & virtually runs Standard .ipk with PalmServiceBridge + test MP4
+npm run test:ipk:nop2p    # Unpacks & virtually runs Zero-P2P .ipk + audits extracted bundle
 ```
 
-The packaged `.ipk` is output to `release/com.mountaincastle47.alder_<version>_all.ipk`.
+The packaged `.ipk` files are output to `release/`.
 
 ---
 

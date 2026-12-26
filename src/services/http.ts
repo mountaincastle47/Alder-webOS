@@ -4,7 +4,9 @@ export interface HttpResponse {
   contentType?: string;
 }
 
-const SERVICE_URI = "luna://com.mountaincastle47.alder.service";
+const SERVICE_URI = __NO_P2P__
+  ? "luna://com.mountaincastle47.alderdirect.service"
+  : "luna://com.mountaincastle47.alder.service";
 
 interface PalmServiceBridgeInstance {
   onservicecallback: ((msg: string) => void) | null;

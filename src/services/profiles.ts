@@ -24,7 +24,7 @@ export function defaultSettings(): ProfileSettings {
     streamSortOrder: "quality_size",
     autoPlayBest: true,
     autoSwitchOnBuffer: true,
-    disableP2P: true,
+    ...(__NO_P2P__ ? {} : { disableP2P: true }),
     webosCodecSafe: true,
     autoSyncSubs: true,
     oledMode: false,
@@ -51,7 +51,7 @@ export function defaultSettings(): ProfileSettings {
     autoSkipOutroBinge: true,
     autoSkipOutroMode: "verified_only",
     showSkipNotifications: true,
-    streamingServerUrl: "http://127.0.0.1:11470",
+    ...(__NO_P2P__ ? {} : { streamingServerUrl: "http://127.0.0.1:11470" }),
     firstRunDone: false,
   };
 }

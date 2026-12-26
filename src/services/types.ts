@@ -9,7 +9,7 @@ export interface ProfileSettings {
   streamSortOrder?: StreamSortOrder;
   autoPlayBest: boolean;
   autoSwitchOnBuffer?: boolean;
-  disableP2P: boolean;
+  disableP2P?: boolean;
   webosCodecSafe: boolean;
   autoSyncSubs?: boolean;
   oledMode: boolean;
@@ -36,7 +36,7 @@ export interface ProfileSettings {
   autoSkipOutroBinge?: boolean;
   autoSkipOutroMode?: AutoSkipMode;
   showSkipNotifications?: boolean;
-  streamingServerUrl: string;
+  streamingServerUrl?: string;
   firstRunDone: boolean;
 }
 

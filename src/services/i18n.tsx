@@ -26,8 +26,7 @@ export function saveAppLang(lang: AppLang): void {
   }
 }
 
-export const TRANSLATIONS = {
-  en: {
+const EN_COMMON = {
     // Common
     "common.back": "Back",
     "common.cancel": "Cancel",
@@ -58,12 +57,6 @@ export const TRANSLATIONS = {
     "common.error_unexpected": "Unexpected render error",
     "common.verified_saved": "Verified & saved",
     "common.invalid_key": "Invalid API key",
-
-    // P2P Toggle Button
-    "p2p.off_label": "P2P OFF · Direct Only",
-    "p2p.on_label": "P2P ON · Torrent Enabled",
-    "p2p.setting_title": "P2P / Torrent Streaming",
-    "p2p.setting_desc": "Recommended on webOS: keep P2P off to show only direct HTTP / Debrid streams",
 
     // TopBar
     "nav.home": "Home",
@@ -158,7 +151,6 @@ export const TRANSLATIONS = {
     "sources.subtitle": "Ranked by your stream preference. Direct/Debrid sources are prioritized first.",
     "sources.searching": "Searching your installed addons…",
     "sources.empty": "No playable streams found from your installed addons.",
-    "sources.empty_p2p_hint": "P2P is currently off. Turn on P2P above to check torrent streams.",
     "sources.col_quality": "Quality",
     "sources.col_release": "Release",
     "sources.col_size": "Size",
@@ -344,10 +336,7 @@ export const TRANSLATIONS = {
     "settings.mdblist_placeholder": "Paste MDBList API key…",
     "settings.profile_name_title": "Profile Name",
     "settings.profile_name_desc": "Rename the currently active profile",
-    "settings.server_url_title": "External Streaming Server URL (Optional)",
-    "settings.server_url_desc": "Only needed if P2P is enabled and you run Stremio Server on another device on your LAN",
     "settings.platform_title": "Platform Status",
-    "settings.platform_desc": "Alder for webOS v{version} · Target: LG CineBeam Q (HU710PB-GL, webOS 6.0 / Chromium 79)",
     "settings.check_updates": "Check for Updates",
     "settings.update_available": "Update available: v{version} on GitHub Releases",
     "settings.update_latest": "You're up to date (v{version})",
@@ -360,8 +349,9 @@ export const TRANSLATIONS = {
     "settings.delete_profile_title": "Delete This Profile",
     "settings.delete_profile_desc": "Removes local profile settings and history from this device",
     "settings.delete_profile_btn": "Delete Profile",
-  },
-  ko: {
+} as const;
+
+const KO_COMMON = {
     // 공통
     "common.back": "뒤로",
     "common.cancel": "취소",
@@ -392,12 +382,6 @@ export const TRANSLATIONS = {
     "common.error_unexpected": "화면 표시 중 예기치 않은 오류가 발생했습니다",
     "common.verified_saved": "확인 및 저장 완료",
     "common.invalid_key": "유효하지 않은 API 키입니다",
-
-    // P2P 토글 버튼
-    "p2p.off_label": "P2P 꺼짐 · 직접 스트림만",
-    "p2p.on_label": "P2P 켜짐 · 토렌트 허용",
-    "p2p.setting_title": "P2P / 토렌트 스트리밍",
-    "p2p.setting_desc": "webOS 권장: P2P를 꺼두면 안정적인 직접 HTTP / 디브리드 스트림만 표시합니다",
 
     // 왼쪽 메뉴
     "nav.home": "홈",
@@ -492,7 +476,6 @@ export const TRANSLATIONS = {
     "sources.subtitle": "설정한 선호도에 따라 정렬됩니다. 직접 스트림과 디브리드 캐시가 우선 표시됩니다.",
     "sources.searching": "설치된 애드온에서 스트림을 찾는 중…",
     "sources.empty": "재생 가능한 스트림을 찾지 못했습니다.",
-    "sources.empty_p2p_hint": "현재 P2P가 꺼져 있습니다. 토렌트 스트림도 보려면 위에서 P2P를 켜주세요.",
     "sources.col_quality": "화질",
     "sources.col_release": "파일 정보",
     "sources.col_size": "용량",
@@ -678,10 +661,7 @@ export const TRANSLATIONS = {
     "settings.mdblist_placeholder": "MDBList API 키 입력…",
     "settings.profile_name_title": "프로필 이름",
     "settings.profile_name_desc": "현재 사용 중인 프로필의 이름을 바꿉니다",
-    "settings.server_url_title": "외부 스트리밍 서버 주소 (선택)",
-    "settings.server_url_desc": "P2P를 켜고 다른 PC/NAS에서 Stremio 서버를 돌릴 때만 필요합니다",
     "settings.platform_title": "기기 및 버전 정보",
-    "settings.platform_desc": "Alder webOS v{version} · 대상 기기: LG 시네빔 Q (HU710PB-GL, webOS 6.0 / Chromium 79)",
     "settings.check_updates": "업데이트 확인",
     "settings.update_available": "새 버전이 있습니다: v{version} (GitHub Releases)",
     "settings.update_latest": "최신 버전입니다 (v{version})",
@@ -694,10 +674,53 @@ export const TRANSLATIONS = {
     "settings.delete_profile_title": "이 프로필 삭제",
     "settings.delete_profile_desc": "이 기기에 저장된 프로필 설정과 기록을 삭제합니다",
     "settings.delete_profile_btn": "프로필 삭제",
-  },
 } as const;
 
-export type TranslationKey = keyof typeof TRANSLATIONS.en;
+const EN_STANDARD = {
+  "p2p.off_label": "P2P OFF · Direct Only",
+  "p2p.on_label": "P2P ON · Torrent Enabled",
+  "p2p.setting_title": "P2P / Torrent Streaming",
+  "p2p.setting_desc": "Recommended on webOS: keep P2P off to show only direct HTTP / Debrid streams",
+  "sources.empty_p2p_hint": "P2P is currently off. Turn on P2P above to check torrent streams.",
+  "settings.server_url_title": "External Streaming Server URL (Optional)",
+  "settings.server_url_desc": "Only needed if P2P is enabled and you run Stremio Server on another device on your LAN",
+  "settings.platform_desc": "Alder for webOS v{version} · Target: LG CineBeam Q (HU710PB-GL, webOS 6.0 / Chromium 79)",
+} as const;
+
+const EN_NOP2P = {
+  "settings.direct_only_title": "Direct HTTP/HTTPS Streams Only",
+  "settings.direct_only_desc": "This edition ships without any peer-to-peer streaming engine or settings",
+  "settings.direct_only_badge": "Direct Only",
+  "settings.platform_desc": "Alder Direct for webOS v{version} · Target: LG CineBeam Q (HU710PB-GL, webOS 6.0 / Chromium 79)",
+} as const;
+
+const KO_STANDARD = {
+  "p2p.off_label": "P2P 꺼짐 · 직접 스트림만",
+  "p2p.on_label": "P2P 켜짐 · 토렌트 허용",
+  "p2p.setting_title": "P2P / 토렌트 스트리밍",
+  "p2p.setting_desc": "webOS 권장: P2P를 꺼두면 안정적인 직접 HTTP / 디브리드 스트림만 표시합니다",
+  "sources.empty_p2p_hint": "현재 P2P가 꺼져 있습니다. 토렌트 스트림도 보려면 위에서 P2P를 켜주세요.",
+  "settings.server_url_title": "외부 스트리밍 서버 주소 (선택)",
+  "settings.server_url_desc": "P2P를 켜고 다른 PC/NAS에서 Stremio 서버를 돌릴 때만 필요합니다",
+  "settings.platform_desc": "Alder webOS v{version} · 대상 기기: LG 시네빔 Q (HU710PB-GL, webOS 6.0 / Chromium 79)",
+} as const;
+
+const KO_NOP2P = {
+  "settings.direct_only_title": "직접 HTTP/HTTPS 스트림 전용",
+  "settings.direct_only_desc": "이 버전은 안전한 시청을 위해 직접 스트림만 지원하며, 관련 설정이 아예 포함되지 않습니다",
+  "settings.direct_only_badge": "직접 스트림 전용",
+  "settings.platform_desc": "Alder Direct webOS v{version} · 대상 기기: LG 시네빔 Q (HU710PB-GL, webOS 6.0 / Chromium 79)",
+} as const;
+
+export const TRANSLATIONS: Record<"en" | "ko", Record<string, string>> = {
+  en: __NO_P2P__ ? { ...EN_COMMON, ...EN_NOP2P } : { ...EN_COMMON, ...EN_STANDARD },
+  ko: __NO_P2P__ ? { ...KO_COMMON, ...KO_NOP2P } : { ...KO_COMMON, ...KO_STANDARD },
+};
+
+export type TranslationKey =
+  | keyof typeof EN_COMMON
+  | keyof typeof EN_STANDARD
+  | keyof typeof EN_NOP2P;
 
 const GENRE_KO: Record<string, string> = {
   all: "전체",

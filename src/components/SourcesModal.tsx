@@ -8,21 +8,14 @@ interface Props {
   title: string;
   streams: RankedStream[];
   loading: boolean;
-  disableP2P: boolean;
-  onToggleP2P: () => void;
+  disableP2P?: boolean;
+  onToggleP2P?: () => void;
   onPick: (index: number) => void;
   onClose: () => void;
 }
 
-export const SourcesModal: React.FC<Props> = ({
-  title,
-  streams,
-  loading,
-  disableP2P,
-  onToggleP2P,
-  onPick,
-  onClose,
-}) => {
+export const SourcesModal: React.FC<Props> = (props) => {
+  const { title, streams, loading, onPick, onClose } = props;
   const { t } = useI18n();
 
   useEffect(() => {
@@ -54,16 +47,23 @@ export const SourcesModal: React.FC<Props> = ({
             </p>
           </div>
           <div style={{ display: "flex", alignItems: "center" }}>
-            <button
-              type="button"
-              data-autofocus={streams.length === 0 ? "true" : undefined}
-              className={`p2p-toggle-btn ${disableP2P ? "off" : "on"}`}
-              style={{ marginRight: 10 }}
-              onClick={onToggleP2P}
-            >
-              <span className="status-dot" />
-              {disableP2P ? t("p2p.off_label") : t("p2p.on_label")}
-            </button>
+            {__NO_P2P__ ? (
+              <span className="direct-only-badge" style={{ marginRight: 10 }}>
+                <span className="status-dot" />
+                {t("settings.direct_only_badge")}
+              </span>
+            ) : (
+              <button
+                type="button"
+                data-autofocus={streams.length === 0 ? "true" : undefined}
+                className={`p2p-toggle-btn ${props.disableP2P ? "off" : "on"}`}
+                style={{ marginRight: 10 }}
+                onClick={props.onToggleP2P}
+              >
+                <span className="status-dot" />
+                {props.disableP2P ? t("p2p.off_label") : t("p2p.on_label")}
+              </button>
+            )}
             <button type="button" className="nav-btn" aria-label={t("common.close")} onClick={onClose}>
               <X size={20} />
             </button>
@@ -77,7 +77,7 @@ export const SourcesModal: React.FC<Props> = ({
         ) : streams.length === 0 ? (
           <div style={{ padding: "40px 0", textAlign: "center", color: "var(--text-muted)" }}>
             <div>{t("sources.empty")}</div>
-            {disableP2P && (
+            {!__NO_P2P__ && props.disableP2P && (
               <div style={{ marginTop: 8, fontSize: 13, color: "#fbbf24" }}>
                 {t("sources.empty_p2p_hint")}
               </div>
@@ -118,7 +118,7 @@ export const SourcesModal: React.FC<Props> = ({
                         <span className="badge-chip" style={{ marginRight: 4, marginBottom: 4 }}>{s.quality}</span>
                         {s.hdr && <span className="badge-chip" style={{ marginRight: 4, marginBottom: 4 }}>{s.hdr}</span>}
                         {s.audio && <span className="badge-chip" style={{ marginRight: 4, marginBottom: 4 }}>{s.audio}</span>}
-                        {s.isP2P && (
+                        {!__NO_P2P__ && s.isP2P && (
                           <span
                             className="badge-chip"
                             style={{ marginRight: 4, marginBottom: 4, borderColor: "rgba(251,191,36,0.5)", color: "#fbbf24" }}

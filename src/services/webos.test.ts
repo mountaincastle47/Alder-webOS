@@ -9,7 +9,9 @@ import {
   FAILOVER_STALL_MS,
   findLowerQualityFallback,
   rankStreams,
+  resolveStreamUrl,
 } from "./streamsResolver";
+import { checkForUpdate, CURRENT_VERSION } from "./updater";
 import {
   buildStremioLibraryPutItem,
   computeSafeResumeSecs,
@@ -56,7 +58,10 @@ afterEach(() => {
 describe("PalmServiceBridge direct webOS invocation", () => {
   it("detects and invokes PalmServiceBridge without webOSTV.js", async () => {
     const mockCall = vi.fn(function (this: any, uri: string, payload: string) {
-      expect(uri).toBe("luna://com.mountaincastle47.alder.service/fetch");
+      const expectedUri = __NO_P2P__
+        ? "luna://com.mountaincastle47.alderdirect.service/fetch"
+        : "luna://com.mountaincastle47.alder.service/fetch";
+      expect(uri).toBe(expectedUri);
       const parsed = JSON.parse(payload);
       expect(parsed.url).toBe("https://example.com/test.json");
       this.onservicecallback(
@@ -377,27 +382,77 @@ describe("Complete Korean (한국어) i18n anti-leakage & P2P toggle tests", () 
     expect(translateGenre("Drama", "ko")).toBe("드라마");
     expect(translateCatalogTitle("Popular Movies", "ko")).toBe("인기 영화");
     expect(translateCatalogTitle("Airing Today", "ko")).toBe("오늘 방영 애니");
-    expect(formatMessage("ko", "p2p.off_label")).toBe("P2P 꺼짐 · 직접 스트림만");
-    expect(formatMessage("ko", "p2p.on_label")).toBe("P2P 켜짐 · 토렌트 허용");
     expect(formatMessage("ko", "player.ends_at", { time: "오후 6:53" })).toBe("오후 6:53 종료");
+    if (__NO_P2P__) {
+      expect(formatMessage("ko", "settings.direct_only_badge")).toBe("직접 스트림 전용");
+    } else {
+      expect(formatMessage("ko", "p2p.off_label")).toBe("P2P 꺼짐 · 직접 스트림만");
+      expect(formatMessage("ko", "p2p.on_label")).toBe("P2P 켜짐 · 토렌트 허용");
+    }
     expect(formatLocalizedClock(new Date(2026, 0, 1, 18, 53), "ko")).toBe("오후 6:53");
     expect(formatLocalizedClock(new Date(2026, 0, 1, 9, 5), "ko")).toBe("오전 9:05");
   });
 
-  it("toggles P2P streams cleanly and emits structured codecWarningCode", () => {
+  it("enforces flavor stream resolution (standard P2P toggle vs NoP2P strict HTTP-only)", () => {
     const items = [
       { addonName: "Direct", stream: { name: "[RD+] 1080p", title: "Film.1080p.DDP.H.264 2 GB", url: "https://d/1" } },
       { addonName: "Torrent", stream: { name: "1080p P2P", title: "Film.1080p.AAC 3 GB", infoHash: "abc123", fileIdx: 0 } },
+      { addonName: "Mag", stream: { name: "1080p mag", title: "Film.1080p.AAC 3 GB", url: "magnet:?xt=urn:btih:abc" } },
       { addonName: "Bad", stream: { name: "[RD+] 4K", title: "Film.2160p.DV.TrueHD 50 GB", url: "https://d/2" } },
     ];
-    const offList = rankStreams(items, "best_picture", "http://127.0.0.1:11470", { disableP2P: true, webosCodecSafe: true });
-    expect(offList.length).toBe(2);
-    expect(offList.every((s) => !s.isP2P)).toBe(true);
-    expect(offList[1].codecWarningCode).toBe("both");
+    if (__NO_P2P__) {
+      expect(resolveStreamUrl({ infoHash: "abc123", fileIdx: 0 }).url).toBeNull();
+      expect(resolveStreamUrl({ url: "magnet:?xt=urn:btih:abc123" }).url).toBeNull();
+      expect(resolveStreamUrl({ url: "udp://tracker.example.com:6969" }).url).toBeNull();
+      expect(resolveStreamUrl({ url: "bittorrent://foo/bar" }).url).toBeNull();
+      expect(resolveStreamUrl({ url: "https://cdn.example.com/movie.mp4" }).url).toBe("https://cdn.example.com/movie.mp4");
 
-    const onList = rankStreams(items, "best_picture", "http://127.0.0.1:11470", { disableP2P: false, webosCodecSafe: true });
-    expect(onList.length).toBe(3);
-    expect(onList.some((s) => s.isP2P)).toBe(true);
+      const ranked = rankStreams(items, "best_picture", undefined, { webosCodecSafe: true });
+      expect(ranked.length).toBe(2);
+      expect(ranked.every((s) => /^https?:\/\//i.test(s.url || "") && !s.isP2P)).toBe(true);
+      expect(ranked[1].codecWarningCode).toBe("both");
+    } else {
+      const offList = rankStreams(items, "best_picture", "http://127.0.0.1:11470", { disableP2P: true, webosCodecSafe: true });
+      expect(offList.length).toBe(3); // direct + bad + mag (direct url)
+      expect(offList.every((s) => !s.isP2P)).toBe(true);
+      expect(offList.find((s) => s.url === "https://d/2")?.codecWarningCode).toBe("both");
+
+      const onList = rankStreams(items, "best_picture", "http://127.0.0.1:11470", { disableP2P: false, webosCodecSafe: true });
+      expect(onList.some((s) => s.isP2P)).toBe(true);
+    }
+  });
+
+  it("checks GitHub releases for the matching flavor IPK asset", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      text: async () =>
+        JSON.stringify({
+          tag_name: "v9.9.9",
+          html_url: "https://github.com/mountaincastle47/Alder-webOS/releases/tag/v9.9.9",
+          assets: [
+            {
+              name: "com.mountaincastle47.alder_9.9.9_all.ipk",
+              browser_download_url: "https://example.com/com.mountaincastle47.alder_9.9.9_all.ipk",
+            },
+            {
+              name: "com.mountaincastle47.alderdirect_9.9.9_all.ipk",
+              browser_download_url: "https://example.com/com.mountaincastle47.alderdirect_9.9.9_all.ipk",
+            },
+          ],
+        }),
+    } as Response);
+
+    const res = await checkForUpdate();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(res.currentVersion).toBe(CURRENT_VERSION);
+    expect(res.hasUpdate).toBe(true);
+    expect(res.ipkUrl).toBe(
+      __NO_P2P__
+        ? "https://example.com/com.mountaincastle47.alderdirect_9.9.9_all.ipk"
+        : "https://example.com/com.mountaincastle47.alder_9.9.9_all.ipk"
+    );
   });
 
   it("handles LG IR remote key codes (461 Back, 37-40 D-pad, 27 Escape)", () => {

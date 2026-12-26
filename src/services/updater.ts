@@ -1,7 +1,10 @@
 import { fetchJson } from "./http";
 
-export const CURRENT_VERSION = "2.1.0";
+export const CURRENT_VERSION = __APP_VERSION__;
 const REPO = "mountaincastle47/Alder-webOS";
+const IPK_PREFIX = __NO_P2P__
+  ? "com.mountaincastle47.alderdirect_"
+  : "com.mountaincastle47.alder_";
 
 export interface UpdateCheckResult {
   hasUpdate: boolean;
@@ -30,7 +33,10 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
   });
   const tag = String(data?.tag_name || CURRENT_VERSION).replace(/^v/i, "");
   const assets: any[] = Array.isArray(data?.assets) ? data.assets : [];
-  const ipkAsset = assets.find((a) => String(a?.name || "").endsWith(".ipk"));
+  const ipkAsset = assets.find((a) => {
+    const name = String(a?.name || "");
+    return name.startsWith(IPK_PREFIX) && name.endsWith(".ipk");
+  });
   return {
     hasUpdate: compareSemver(tag, CURRENT_VERSION) > 0,
     latestVersion: tag,

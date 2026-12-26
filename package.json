@@ -1,16 +1,20 @@
 {
   "name": "alder-webos",
   "private": true,
-  "version": "2.2.8",
+  "version": "2.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "node scripts/build-flavor.mjs",
+    "build:nop2p": "node scripts/build-flavor.mjs --no-p2p",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "node scripts/run-tests.mjs",
     "icons": "node scripts/generate-icons.mjs",
-    "package:ipk": "npm run icons && npm run build && node scripts/package-ipk.mjs",
-    "test:ipk": "node scripts/run-ipk-virtual.mjs"
+    "package:ipk": "node scripts/package-ipk.mjs",
+    "package:ipk:nop2p": "node scripts/package-ipk.mjs --no-p2p",
+    "package:ipk:all": "node scripts/package-ipk.mjs && node scripts/package-ipk.mjs --no-p2p",
+    "test:ipk": "node scripts/run-ipk-virtual.mjs",
+    "test:ipk:nop2p": "node scripts/run-ipk-virtual.mjs --no-p2p"
   },
   "dependencies": {
     "lucide-react": "^0.469.0",

@@ -4,26 +4,38 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, execSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { auditBundle } from "./build-flavor.mjs";
 
 const require = createRequire(import.meta.url);
 
 // Parse CLI args
 const args = process.argv.slice(2);
+const noP2p = args.includes("--no-p2p") || process.env.VITE_NO_P2P === "1";
 const portIdx = args.indexOf("--port");
 const PORT = portIdx >= 0 ? parseInt(args[portIdx + 1], 10) || 4174 : 4174;
 const checkOnly = args.includes("--check-only");
 
+const expectedAppId = noP2p ? "com.mountaincastle47.alderdirect" : "com.mountaincastle47.alder";
+const expectedSvcId = `${expectedAppId}.service`;
+const ipkPrefix = `${expectedAppId}_`;
+
 const root = process.cwd();
 const releaseDir = path.join(root, "release");
 const ipks = fs.existsSync(releaseDir)
-  ? fs.readdirSync(releaseDir).filter((f) => f.endsWith(".ipk")).sort().reverse()
+  ? fs
+      .readdirSync(releaseDir)
+      .filter((f) => f.startsWith(ipkPrefix) && f.endsWith(".ipk"))
+      .sort()
+      .reverse()
   : [];
 
 if (ipks.length === 0) {
-  throw new Error("No .ipk found in release/. Run npm run package:ipk first.");
+  throw new Error(
+    `No ${ipkPrefix}*_all.ipk found in release/. Run ${noP2p ? "npm run package:ipk:nop2p" : "npm run package:ipk"} first.`
+  );
 }
 const ipkPath = path.join(releaseDir, ipks[0]);
-const tmpDir = path.join(os.tmpdir(), "alder-webos-virtual-ipk");
+const tmpDir = path.join(os.tmpdir(), noP2p ? "alder-webos-nop2p-virtual-ipk" : "alder-webos-virtual-ipk");
 fs.rmSync(tmpDir, { recursive: true, force: true });
 fs.mkdirSync(tmpDir, { recursive: true });
 
@@ -60,8 +72,8 @@ const extractDir = path.join(tmpDir, "rootfs");
 fs.mkdirSync(extractDir, { recursive: true });
 execSync(`tar -xzf "${path.join(tmpDir, "data.tar.gz")}" -C "${extractDir}"`);
 
-const appDir = path.join(extractDir, "usr", "palm", "applications", "com.mountaincastle47.alder");
-const svcDir = path.join(extractDir, "usr", "palm", "services", "com.mountaincastle47.alder.service");
+const appDir = path.join(extractDir, "usr", "palm", "applications", expectedAppId);
+const svcDir = path.join(extractDir, "usr", "palm", "services", expectedSvcId);
 
 if (!fs.existsSync(appDir)) throw new Error(`Extracted app dir missing: ${appDir}`);
 if (!fs.existsSync(svcDir)) throw new Error(`Extracted service dir missing: ${svcDir}`);
@@ -70,6 +82,13 @@ if (!fs.existsSync(svcDir)) throw new Error(`Extracted service dir missing: ${sv
 const appInfo = JSON.parse(fs.readFileSync(path.join(appDir, "appinfo.json"), "utf8"));
 const svcJson = JSON.parse(fs.readFileSync(path.join(svcDir, "services.json"), "utf8"));
 const svcPkg = JSON.parse(fs.readFileSync(path.join(svcDir, "package.json"), "utf8"));
+if (appInfo.id !== expectedAppId) {
+  throw new Error(`Expected appinfo.id=${expectedAppId}, got ${appInfo.id}`);
+}
+if (svcJson.id !== expectedSvcId) {
+  throw new Error(`Expected services.json id=${expectedSvcId}, got ${svcJson.id}`);
+}
+auditBundle(path.join(appDir, "assets", "alder.js"), noP2p);
 
 function readPngSize(filePath) {
   const b = fs.readFileSync(filePath);

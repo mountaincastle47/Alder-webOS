@@ -69,21 +69,27 @@ function extractRelease(stream: RawStream): string {
 
 export function resolveStreamUrl(
   stream: RawStream,
-  streamingServerUrl: string
+  streamingServerUrl?: string
 ): { url: string | null; isP2P: boolean } {
+  if (__NO_P2P__) {
+    if (typeof stream.url !== "string") return { url: null, isP2P: false };
+    const trimmed = stream.url.trim();
+    if (!/^https?:\/\//i.test(trimmed)) return { url: null, isP2P: false };
+    return { url: trimmed, isP2P: false };
+  }
   if (stream.url) {
     return { url: stream.url, isP2P: false };
   }
   if (stream.infoHash) {
-    const base = streamingServerUrl.replace(/\/+$/, "");
+    const base = (streamingServerUrl || "http://127.0.0.1:11470").replace(/\/+$/, "");
     const idx = stream.fileIdx ?? 0;
     return { url: `${base}/${stream.infoHash}/${idx}`, isP2P: true };
   }
   return { url: null, isP2P: false };
 }
 
-export function detectCacheTier(text: string, isP2P: boolean): number {
-  if (isP2P) return 0;
+export function detectCacheTier(text: string, isP2P = false): number {
+  if (!__NO_P2P__ && isP2P) return 0;
   const lower = text.toLowerCase();
   if (
     /\b(rd|ad|pm|tb|ed|dl|oc)\s*(download|uncached)\b|\b(uncached|not\s*cached)\b|⏳/.test(lower)
@@ -228,7 +234,7 @@ export function evaluateWebosCodecSafety(
 export function rankStreams(
   items: Array<{ addonName: string; stream: RawStream }>,
   preference: StreamPreference,
-  streamingServerUrl = "http://127.0.0.1:11470",
+  streamingServerUrl?: string,
   options?: {
     disableP2P?: boolean;
     webosCodecSafe?: boolean;
@@ -252,9 +258,11 @@ export function rankStreams(
   }> = [];
 
   items.forEach(({ addonName, stream }, origIdx) => {
-    const { url, isP2P } = resolveStreamUrl(stream, streamingServerUrl);
+    const { url, isP2P } = __NO_P2P__
+      ? resolveStreamUrl(stream)
+      : resolveStreamUrl(stream, streamingServerUrl);
     if (!url) return;
-    if (options?.disableP2P && isP2P) return;
+    if (!__NO_P2P__ && options?.disableP2P && isP2P) return;
 
     const combined = [
       stream.name || "",
@@ -271,7 +279,7 @@ export function rankStreams(
     const sizeGb = extractSizeGb(combined);
     const release = extractRelease(stream);
 
-    const cacheTier = detectCacheTier(combined, isP2P);
+    const cacheTier = detectCacheTier(combined, __NO_P2P__ ? false : isP2P);
     const epAcc = computeEpisodeAccuracy(releaseText, options?.videoId);
     const titleAcc = computeTitleAccuracy(releaseText, options?.titleName);
     const isCam = /\b(cam|camrip|hdcam|ts|telesync|hdts|screener|r5)\b/i.test(combined);
@@ -322,9 +330,9 @@ export function rankStreams(
         raw: stream,
         addonName,
         url,
-        infoHash: stream.infoHash,
-        fileIdx: stream.fileIdx,
-        isP2P,
+        ...(__NO_P2P__
+          ? { isP2P: false }
+          : { infoHash: stream.infoHash, fileIdx: stream.fileIdx, isP2P }),
         quality: label,
         resolution: res,
         hdr,
