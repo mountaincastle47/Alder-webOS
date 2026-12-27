@@ -152,6 +152,7 @@ export const App: React.FC = () => {
   const [paused, setPaused] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(100);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [watchedTick, setWatchedTick] = useState(0);
 
@@ -1836,6 +1837,7 @@ export const App: React.FC = () => {
           paused={paused}
           buffering={buffering}
           muted={muted}
+          volume={volume}
           streams={session.streams}
           currentStreamIdx={session.currentIdx}
           addonSubtitles={addonSubtitles}
@@ -1888,6 +1890,21 @@ export const App: React.FC = () => {
             if (!vid) return;
             vid.muted = !vid.muted;
             setMuted(vid.muted);
+          }}
+          onVolumeChange={(nextVol) => {
+            const clamped = Math.max(0, Math.min(100, Math.round(nextVol)));
+            setVolume(clamped);
+            const vid = videoRef.current;
+            if (vid) {
+              vid.volume = clamped / 100;
+              if (clamped > 0 && vid.muted) {
+                vid.muted = false;
+                setMuted(false);
+              } else if (clamped === 0 && !vid.muted) {
+                vid.muted = true;
+                setMuted(true);
+              }
+            }
           }}
           onSelectStream={(idx) => handleSwitchStream(idx)}
           onSwitchNextStream={handleSwitchNextStream}

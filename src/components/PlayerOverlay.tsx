@@ -9,10 +9,19 @@ import {
   RotateCw,
   SkipForward,
   Subtitles,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react";
+import { VolumeIcon } from "./VolumeIcon";
+import {
+  clampVolume,
+  formatVolumeBarLabel,
+  formatVolumeHudLabel,
+  getVolumeTier,
+  MAX_VOLUME,
+  VOLUME_HUD_DURATION_MS,
+  VOLUME_STEP,
+  volumeFillPercent,
+} from "../services/volume";
 import { useI18n } from "../services/i18n";
 import { findWorldLang, parseLangPrefs } from "../services/languages";
 import {
@@ -43,6 +52,7 @@ interface Props {
   paused: boolean;
   buffering: boolean;
   muted: boolean;
+  volume: number;
   streams: RankedStream[];
   currentStreamIdx: number;
   addonSubtitles: AddonSubtitle[];
@@ -71,6 +81,7 @@ interface Props {
   onTogglePause: () => void;
   onSeek: (targetSec: number) => void;
   onToggleMute: () => void;
+  onVolumeChange: (nextVol: number) => void;
   onSelectStream: (idx: number) => void;
   onSwitchNextStream: () => void;
   onAcceptLowerQuality?: () => void;
@@ -112,6 +123,7 @@ export const PlayerOverlay: React.FC<Props> = ({
   paused,
   buffering,
   muted,
+  volume,
   streams,
   currentStreamIdx,
   addonSubtitles,
@@ -140,6 +152,7 @@ export const PlayerOverlay: React.FC<Props> = ({
   onTogglePause,
   onSeek,
   onToggleMute,
+  onVolumeChange,
   onSelectStream,
   onSwitchNextStream,
   onAcceptLowerQuality,
@@ -168,6 +181,42 @@ export const PlayerOverlay: React.FC<Props> = ({
   const [delayDraft, setDelayDraft] = useState("");
   const [nowClock, setNowClock] = useState(() => new Date());
   const hideTimerRef = useRef<number | undefined>(undefined);
+  const volumeHudTimerRef = useRef<number | undefined>(undefined);
+  const [volumeHud, setVolumeHud] = useState<{ volume: number; muted: boolean; visible: boolean }>({
+    volume: 100,
+    muted: false,
+    visible: false,
+  });
+
+  const showVolumeHud = (nextVol: number, nextMuted: boolean) => {
+    setVolumeHud({
+      volume: clampVolume(nextVol, MAX_VOLUME),
+      muted: nextMuted,
+      visible: true,
+    });
+    if (volumeHudTimerRef.current) window.clearTimeout(volumeHudTimerRef.current);
+    volumeHudTimerRef.current = window.setTimeout(() => {
+      setVolumeHud((prev) => ({ volume: prev.volume, muted: prev.muted, visible: false }));
+    }, VOLUME_HUD_DURATION_MS);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (volumeHudTimerRef.current) window.clearTimeout(volumeHudTimerRef.current);
+    };
+  }, []);
+
+  const changeVolumeBy = (delta: number) => {
+    const next = clampVolume(volume + delta, MAX_VOLUME);
+    onVolumeChange(next);
+    showVolumeHud(next, next === 0);
+  };
+
+  const toggleMuteWithHud = () => {
+    const nextMuted = !muted;
+    onToggleMute();
+    showVolumeHud(volume, nextMuted);
+  };
 
   const wakeHud = () => {
     setHudVisible(true);
@@ -253,6 +302,22 @@ export const PlayerOverlay: React.FC<Props> = ({
       if (drawer !== "none") return;
 
       const dir = getDirectionFromEvent(e);
+      if (e.key === "+" || e.key === "=" || e.key === "VolumeUp" || e.key === "AudioVolumeUp") {
+        // Volume updates the centered Volume HUD without waking full bottom player controls
+        changeVolumeBy(VOLUME_STEP);
+        e.preventDefault();
+        return;
+      }
+      if (e.key === "-" || e.key === "_" || e.key === "VolumeDown" || e.key === "AudioVolumeDown") {
+        changeVolumeBy(-VOLUME_STEP);
+        e.preventDefault();
+        return;
+      }
+      if (e.key === "m" || e.key === "M" || e.key === "AudioVolumeMute") {
+        toggleMuteWithHud();
+        e.preventDefault();
+        return;
+      }
       if (e.key === " " || e.key === "MediaPlayPause") {
         wakeHud();
         onTogglePause();
@@ -311,7 +376,7 @@ export const PlayerOverlay: React.FC<Props> = ({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [drawer, hudVisible, paused, timePos, duration, notifySkipText, showNextEpCard, onBack, onTogglePause, onSeek, onSkipActiveMarker, onDismissSkipPrompt, onPlayNextEpisode]);
+  }, [drawer, hudVisible, paused, volume, muted, timePos, duration, notifySkipText, showNextEpCard, onBack, onTogglePause, onSeek, onSkipActiveMarker, onDismissSkipPrompt, onPlayNextEpisode, onVolumeChange, onToggleMute]);
 
   const activeCueLines = useMemo(() => {
     if (activeSubCues.length === 0) return [];
@@ -412,6 +477,28 @@ export const PlayerOverlay: React.FC<Props> = ({
           ))}
         </div>
       )}
+
+      {/* Centered Stremio-Kai Volume HUD (visible even when player controls are hidden) */}
+      <div
+        className={`volume-hud ${volumeHud.visible ? "visible" : ""}`}
+        data-volume-tier={getVolumeTier(volumeHud.volume, volumeHud.muted)}
+        aria-live="polite"
+      >
+        <VolumeIcon volume={volumeHud.volume} muted={volumeHud.muted} size={44} />
+        <div className="volume-hud-bar">
+          <div
+            className="volume-hud-fill"
+            style={{ width: `${volumeFillPercent(volumeHud.volume, volumeHud.muted, MAX_VOLUME)}%` }}
+          />
+          <div
+            className="volume-hud-dot"
+            style={{ left: `${volumeFillPercent(volumeHud.volume, volumeHud.muted, MAX_VOLUME)}%` }}
+          />
+        </div>
+        <div className="volume-hud-label">
+          {formatVolumeHudLabel(volumeHud.volume, volumeHud.muted)}
+        </div>
+      </div>
 
       {/* Buffering Spinner */}
       {buffering && !playbackError && (
@@ -587,9 +674,38 @@ export const PlayerOverlay: React.FC<Props> = ({
             >
               <RotateCw size={20} />
             </button>
-            <button className="icon-btn" onClick={onToggleMute} style={{ marginRight: 14 }}>
-              {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
-            </button>
+            <div className="volume-control" style={{ marginRight: 14 }}>
+              <button
+                className="icon-btn"
+                onClick={toggleMuteWithHud}
+                title={`Volume: ${formatVolumeHudLabel(volume, muted)}`}
+                aria-label={`Volume: ${formatVolumeHudLabel(volume, muted)}`}
+                style={{ marginRight: 8 }}
+              >
+                <VolumeIcon volume={volume} muted={muted} size={20} />
+              </button>
+              <div className="volume-slider-wrap" style={{ marginRight: 8 }}>
+                <input
+                  type="range"
+                  className="volume-slider"
+                  tabIndex={-1}
+                  data-tv-ignore="true"
+                  min={0}
+                  max={MAX_VOLUME}
+                  value={muted ? 0 : clampVolume(volume, MAX_VOLUME)}
+                  aria-label="Volume"
+                  style={
+                    {
+                      background: `linear-gradient(to right, #ffffff 0%, #ffffff ${volumeFillPercent(volume, muted, MAX_VOLUME)}%, rgba(255,255,255,0.22) ${volumeFillPercent(volume, muted, MAX_VOLUME)}%, rgba(255,255,255,0.22) 100%)`,
+                    } as React.CSSProperties
+                  }
+                  onChange={(e) => {
+                    onVolumeChange(clampVolume(Number(e.target.value), MAX_VOLUME));
+                  }}
+                />
+              </div>
+              <span className="volume-pct">{formatVolumeBarLabel(volume, muted)}</span>
+            </div>
             <span style={{ fontSize: 14.5, color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
               {fmtTime(timePos)}
               {duration > 0 ? ` · -${fmtTime(remainingSec)}` : ""}

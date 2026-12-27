@@ -57,6 +57,13 @@ import {
   type TranslationKey,
 } from "./i18n";
 import { WORLD_LANGUAGES } from "./languages";
+import {
+  clampVolume,
+  formatVolumeBarLabel,
+  formatVolumeHudLabel,
+  getVolumeTier,
+  volumeFillPercent,
+} from "./volume";
 import { getDirectionFromEvent, isBackKey, WEBOS_KEY } from "./tvNav";
 
 afterEach(() => {
@@ -382,6 +389,23 @@ describe("Preferred subtitle filtering, priority auto-load, resume & skip logic"
     expect(stepSkipPrompt(s, "intro:500", true, 30000)).toBe(true);
     dismissSkipPrompt(s, "intro:500");
     expect(stepSkipPrompt(s, "intro:500", true, 31000)).toBe(false);
+  });
+
+  it("maps volume levels to 4 Stremio-Kai icon tiers and formats labels", () => {
+    expect(getVolumeTier(0, false)).toBe("muted");
+    expect(getVolumeTier(80, true)).toBe("muted");
+    expect(getVolumeTier(15, false)).toBe("low");
+    expect(getVolumeTier(50, false)).toBe("medium");
+    expect(getVolumeTier(90, false)).toBe("high");
+    expect(clampVolume(-5)).toBe(0);
+    expect(clampVolume(140)).toBe(100);
+    expect(formatVolumeHudLabel(0, false)).toBe("Muted");
+    expect(formatVolumeHudLabel(60, true)).toBe("Muted");
+    expect(formatVolumeHudLabel(60, false)).toBe("60%");
+    expect(formatVolumeBarLabel(60, true)).toBe("0%");
+    expect(formatVolumeBarLabel(100, false)).toBe("100%");
+    expect(volumeFillPercent(50, false, 100)).toBe(50);
+    expect(volumeFillPercent(50, true, 100)).toBe(0);
   });
 });
 
