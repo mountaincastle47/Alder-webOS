@@ -66,7 +66,7 @@ export const HomePage: React.FC<Props> = ({
   const activeHero = hideHero ? null : focusedItem || firstItem;
   const desiredBackdrop = activeHero ? activeHero.background || activeHero.poster : undefined;
 
-  // Debounce backdrop image decode by 140ms so rapid D-pad holds stay silky smooth on TV SoCs
+  // Debounce backdrop image decode by 220ms so rapid D-pad holds stay silky smooth on TV SoCs
   useEffect(() => {
     if (!desiredBackdrop) {
       setBackdropUrl(undefined);
@@ -74,7 +74,7 @@ export const HomePage: React.FC<Props> = ({
     }
     const id = window.setTimeout(() => {
       setBackdropUrl(desiredBackdrop);
-    }, 140);
+    }, 220);
     return () => window.clearTimeout(id);
   }, [desiredBackdrop]);
 
@@ -157,63 +157,119 @@ export const HomePage: React.FC<Props> = ({
         </div>
       )}
 
-      <div className="rails-container">
-        {loading && !hasAnyCards && (
-          <div style={{ color: "var(--text-muted)", padding: "24px 0" }}>
-            {t("home.loading_catalogs")}
-          </div>
-        )}
-
-        {continueWatching.length > 0 && (
-          <div>
-            <div className="rail-header">
-              <h2 className="rail-title">{t("home.continue_watching")}</h2>
-            </div>
-            <div className="rail-scroll">
-              {continueWatching.map((item, idx) => (
-                <PosterCard
-                  key={`cw-${item.id}`}
-                  item={item}
-                  wide={true}
-                  autoFocus={idx === 0}
-                  hideRatings={hideRatings}
-                  posterRatings={posterRatings}
-                  rpdbApiKey={rpdbApiKey}
-                  onFocusItem={handleFocusItem}
-                  onOpen={onOpenDetails}
-                  onPlay={onPlayNow}
-                  onLongPress={onContinueMenu || onShowSources}
-                  onRemoveContinue={onRemoveContinue}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-
-        {rails.map((rail, rIdx) => (
-          <div key={`${rail.title}-${rIdx}`}>
-            <div className="rail-header">
-              <h2 className="rail-title">{tCatalogTitle(rail.title)}</h2>
-            </div>
-            <div className="rail-scroll">
-              {rail.items.map((item, cIdx) => (
-                <PosterCard
-                  key={`${rIdx}-${item.id}`}
-                  item={item}
-                  autoFocus={continueWatching.length === 0 && rIdx === 0 && cIdx === 0}
-                  hideRatings={hideRatings}
-                  posterRatings={posterRatings}
-                  rpdbApiKey={rpdbApiKey}
-                  onFocusItem={handleFocusItem}
-                  onOpen={onOpenDetails}
-                  onPlay={onPlayNow}
-                  onLongPress={onShowSources}
-                />
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
+      <CatalogRailsSection
+        continueWatching={continueWatching}
+        rails={rails}
+        loading={loading}
+        hasAnyCards={hasAnyCards}
+        hideRatings={hideRatings}
+        posterRatings={posterRatings}
+        rpdbApiKey={rpdbApiKey}
+        onFocusItem={handleFocusItem}
+        onOpenDetails={onOpenDetails}
+        onPlayNow={onPlayNow}
+        onShowSources={onShowSources}
+        onRemoveContinue={onRemoveContinue}
+        onContinueMenu={onContinueMenu}
+        t={t}
+        tCatalogTitle={tCatalogTitle}
+      />
     </div>
   );
 };
+
+interface RailsSectionProps {
+  continueWatching: MetaPreview[];
+  rails: CatalogRail[];
+  loading: boolean;
+  hasAnyCards: boolean;
+  hideRatings?: boolean;
+  posterRatings?: boolean;
+  rpdbApiKey?: string;
+  onFocusItem: (item: MetaPreview) => void;
+  onOpenDetails: (item: MetaPreview) => void;
+  onPlayNow: (item: MetaPreview) => void;
+  onShowSources: (item: MetaPreview) => void;
+  onRemoveContinue?: (item: MetaPreview) => void;
+  onContinueMenu?: (item: MetaPreview) => void;
+  t: (k: any, v?: any) => string;
+  tCatalogTitle: (title: string) => string;
+}
+
+const CatalogRailsSection: React.FC<RailsSectionProps> = React.memo(
+  ({
+    continueWatching,
+    rails,
+    loading,
+    hasAnyCards,
+    hideRatings,
+    posterRatings,
+    rpdbApiKey,
+    onFocusItem,
+    onOpenDetails,
+    onPlayNow,
+    onShowSources,
+    onRemoveContinue,
+    onContinueMenu,
+    t,
+    tCatalogTitle,
+  }) => (
+    <div className="rails-container">
+      {loading && !hasAnyCards && (
+        <div style={{ color: "var(--text-muted)", padding: "24px 0" }}>
+          {t("home.loading_catalogs")}
+        </div>
+      )}
+
+      {continueWatching.length > 0 && (
+        <div>
+          <div className="rail-header">
+            <h2 className="rail-title">{t("home.continue_watching")}</h2>
+          </div>
+          <div className="rail-scroll">
+            {continueWatching.slice(0, 20).map((item, idx) => (
+              <PosterCard
+                key={`cw-${item.id}`}
+                item={item}
+                wide={true}
+                autoFocus={idx === 0}
+                hideRatings={hideRatings}
+                posterRatings={posterRatings}
+                rpdbApiKey={rpdbApiKey}
+                onFocusItem={onFocusItem}
+                onOpen={onOpenDetails}
+                onPlay={onPlayNow}
+                onLongPress={onContinueMenu || onShowSources}
+                onRemoveContinue={onRemoveContinue}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {rails.map((rail, rIdx) => (
+        <div key={`${rail.title}-${rIdx}`}>
+          <div className="rail-header">
+            <h2 className="rail-title">{tCatalogTitle(rail.title)}</h2>
+          </div>
+          <div className="rail-scroll">
+            {rail.items.slice(0, 20).map((item, cIdx) => (
+              <PosterCard
+                key={`${rIdx}-${item.id}`}
+                item={item}
+                autoFocus={continueWatching.length === 0 && rIdx === 0 && cIdx === 0}
+                hideRatings={hideRatings}
+                posterRatings={posterRatings}
+                rpdbApiKey={rpdbApiKey}
+                onFocusItem={onFocusItem}
+                onOpen={onOpenDetails}
+                onPlay={onPlayNow}
+                onLongPress={onShowSources}
+              />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+);

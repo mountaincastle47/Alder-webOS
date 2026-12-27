@@ -24,6 +24,8 @@ import {
   isSameLibraryTitle,
   normalizeTitleKey,
   pickAutoSubtitleGroup,
+  pickBestReferenceSubtitle,
+  pickConsensusReferenceCandidates,
   resolveCanonicalMetaDetail,
   resolveLibraryTargetId,
 } from "./stremio";
@@ -38,11 +40,11 @@ import {
   parseAss,
   parseSmi,
   parseSrtOrVtt,
+  resolveConsensusReferenceCues,
   sanitizeSrtOrVtt,
   parseSubtitleText,
   setCachedSyncOffset,
 } from "./subtitleSync";
-import { pickBestReferenceSubtitle } from "./stremio";
 import {
   createSkipPromptState,
   dismissSkipPrompt,
@@ -852,5 +854,86 @@ describe("UI Scale", () => {
   it("exports clearFocusMemory for deterministic screen transitions", () => {
     expect(typeof clearFocusMemory).toBe("function");
     expect(() => clearFocusMemory()).not.toThrow();
+  });
+});
+
+describe("No-Base-Subtitle Auto-Sync (Tier 1C Consensus + Tier 2 Audio-VAD)", () => {
+  it("picks top clean original-language refs for Slow Horses Korean sub with no hash match", () => {
+    const subs = [
+      { id: "ko1", url: "https://sub/ko1.srt", lang: "kor", addonName: "OpenSubtitles", releaseName: "Slow.Horses.S04E01" },
+      { id: "en-cam", url: "https://sub/en-cam.srt", lang: "eng", addonName: "OpenSubtitles", releaseName: "Slow.Horses.S04E01.CAM" },
+      { id: "en-forced", url: "https://sub/en-forced.srt", lang: "eng", addonName: "OpenSubtitles", label: "English Forced" },
+      { id: "en1", url: "https://sub/en1.srt", lang: "eng", addonName: "OpenSubtitles", releaseName: "Slow.Horses.S04E01.ATVP.WEB-DL" },
+      { id: "en2", url: "https://sub/en2.srt", lang: "eng", addonName: "OpenSubtitles", releaseName: "Slow.Horses.S04E01.WEB-DL" },
+      { id: "en3", url: "https://sub/en3.srt", lang: "eng", addonName: "OpenSubtitles", releaseName: "Slow.Horses.S04E01.1080p" },
+      { id: "en4", url: "https://sub/en4.srt", lang: "eng", addonName: "OpenSubtitles", releaseName: "Slow.Horses.S04E01.720p" },
+    ];
+    const cands = pickConsensusReferenceCandidates(subs as any, "https://sub/ko1.srt", "en", {
+      releaseText: "Slow.Horses.S04E01.2160p.ATVP.WEB-DL.DDP5.1-FLUX",
+      videoId: "tt5875444:4:1",
+    });
+    expect(cands.length).toBe(3);
+    expect(cands.map((c) => c.id)).not.toContain("ko1");
+    expect(cands.map((c) => c.id)).not.toContain("en-cam");
+    expect(cands.map((c) => c.id)).not.toContain("en-forced");
+    expect(cands[0].id).toBe("en1");
+
+    // Disabled when target language matches original language
+    expect(
+      pickConsensusReferenceCandidates(subs as any, "https://sub/en1.srt", "en", {
+        releaseText: "Slow.Horses.S04E01",
+      })
+    ).toEqual([]);
+  });
+
+  it("prefers agreeing pair in resolveConsensusReferenceCues over an outlier track", () => {
+    const base = Array.from({ length: 16 }, (_, i) => ({
+      start: 10 + i * 5,
+      end: 12.2 + i * 5,
+      text: `Line ${i}`,
+    }));
+    const agreeing = base.map((c) => ({ start: c.start + 0.1, end: c.end + 0.1, text: c.text }));
+    const outlier = base.map((c) => ({ start: c.start + 12.5, end: c.end + 12.5, text: c.text }));
+    const res = resolveConsensusReferenceCues([outlier, base, agreeing]);
+    expect(res).not.toBeNull();
+    expect(res!.consensus).toBe(true);
+    expect(res!.cues[0].start).toBeCloseTo(10, 1);
+  });
+
+  it("locks LiveWebOsAudioVadSyncer onto shifted cues using only speech RMS envelope", () => {
+    const shift = 4.2;
+    const refBursts = [
+      { s: 1.0, e: 2.4 },
+      { s: 4.0, e: 5.1 },
+      { s: 7.0, e: 8.6 },
+      { s: 10.5, e: 12.0 },
+      { s: 14.0, e: 15.8 },
+      { s: 17.5, e: 19.0 },
+      { s: 21.0, e: 22.8 },
+      { s: 24.5, e: 26.0 },
+      { s: 28.0, e: 29.8 },
+      { s: 31.5, e: 33.0 },
+    ];
+    // External target cues are shifted by -shift (so offset needed is +shift)
+    const extCues = refBursts.map((b, i) => ({
+      start: b.s + 10 - shift,
+      end: b.e + 10 - shift,
+      text: `한국어 ${i}`,
+    }));
+    const vad = new LiveWebOsAudioVadSyncer();
+    vad.loadExternal(extCues);
+    let lockedOffset: number | null = null;
+    for (let step = 0; step < 560; step++) {
+      const t = step * 0.05;
+      const inSpeech = refBursts.some((b) => t >= b.s + 10 && t <= b.e + 10);
+      const db = inSpeech ? -14 : -58;
+      const hit = vad.onAudioRms(t, db);
+      if (hit) {
+        lockedOffset = hit.offsetSec;
+        if (vad.locked) break;
+      }
+    }
+    expect(lockedOffset).not.toBeNull();
+    expect(Math.abs(lockedOffset! - shift)).toBeLessThanOrEqual(0.35);
   });
 });

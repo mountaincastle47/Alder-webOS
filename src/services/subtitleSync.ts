@@ -1362,7 +1362,7 @@ export class LiveWebOsAudioVadSyncer {
 
   private static readonly STEP = 0.05;
   private static readonly MAX_SHIFT = 120;
-  private static readonly MIN_SAMPLES = 200; // 10s @ 20Hz
+  private static readonly MIN_SAMPLES = 160; // 8s @ 20Hz (fast lock with confirmation)
   private static readonly MAX_SAMPLES = 600; // 30s @ 20Hz
 
   loadExternal(cues: SubtitleCue[]) {
@@ -1597,4 +1597,29 @@ export class LiveWebOsAudioVadSyncer {
     this.lockedR = bestR;
     return { offsetSec: finalOff, r: bestR, margin };
   }
+}
+
+/**
+ * Given up to 3 candidate original-language subtitle cue lists, pick a canonical
+ * reference track by checking pairwise agreement (|offset| <= 0.40s, confidence >= 0.45).
+ * Returns `{ cues, consensus }` where `consensus: false` tells the caller to use a stricter
+ * correlation threshold against the target subtitle.
+ */
+export function resolveConsensusReferenceCues(
+  candidateCueLists: SubtitleCue[][]
+): { cues: SubtitleCue[]; consensus: boolean } | null {
+  const valid = candidateCueLists.filter((list) => list.length >= 8);
+  if (valid.length === 0) return null;
+  if (valid.length === 1) return { cues: valid[0], consensus: false };
+
+  for (let i = 0; i < valid.length; i++) {
+    for (let j = i + 1; j < valid.length; j++) {
+      const pair = computeSubtitleOffset(valid[i], valid[j], 30);
+      if (pair.confidence >= 0.45 && Math.abs(pair.offsetSec) <= 0.40) {
+        const chosen = valid[i].length >= valid[j].length ? valid[i] : valid[j];
+        return { cues: chosen, consensus: true };
+      }
+    }
+  }
+  return { cues: valid[0], consensus: false };
 }

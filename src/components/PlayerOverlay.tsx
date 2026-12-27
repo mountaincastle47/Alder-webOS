@@ -46,6 +46,9 @@ interface Props {
   subtitle?: string;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   streamUrl: string;
+  crossOrigin?: "anonymous" | "use-credentials";
+  activeCueLinesOverride?: string[];
+  onHudVisibleChange?: (visible: boolean) => void;
   timePos: number;
   duration: number;
   bufferedEnd: number;
@@ -112,11 +115,14 @@ function fmtTime(sec: number): string {
   return `${m}:${String(r).padStart(2, "0")}`;
 }
 
-export const PlayerOverlay: React.FC<Props> = ({
+export const PlayerOverlay: React.FC<Props> = React.memo(({
   title,
   subtitle,
   videoRef,
   streamUrl,
+  crossOrigin,
+  activeCueLinesOverride,
+  onHudVisibleChange,
   timePos,
   duration,
   bufferedEnd,
@@ -378,10 +384,15 @@ export const PlayerOverlay: React.FC<Props> = ({
     return () => window.removeEventListener("keydown", onKey);
   }, [drawer, hudVisible, paused, volume, muted, timePos, duration, notifySkipText, showNextEpCard, onBack, onTogglePause, onSeek, onSkipActiveMarker, onDismissSkipPrompt, onPlayNextEpisode, onVolumeChange, onToggleMute]);
 
+  useEffect(() => {
+    if (onHudVisibleChange) onHudVisibleChange(hudVisible || drawer !== "none");
+  }, [hudVisible, drawer, onHudVisibleChange]);
+
   const activeCueLines = useMemo(() => {
+    if (activeCueLinesOverride !== undefined) return activeCueLinesOverride;
     if (activeSubCues.length === 0) return [];
     return findActiveCues(activeSubCues, timePos - subDelaySec);
-  }, [activeSubCues, timePos, subDelaySec]);
+  }, [activeCueLinesOverride, activeSubCues, timePos, subDelaySec]);
 
   const allGroups = useMemo(
     () => groupSubtitlesByLanguage(addonSubtitles, preferredSubLangs),
@@ -448,6 +459,7 @@ export const PlayerOverlay: React.FC<Props> = ({
       <video
         ref={videoRef}
         src={streamUrl}
+        crossOrigin={crossOrigin}
         className="player-video"
         autoPlay
         playsInline
@@ -618,11 +630,18 @@ export const PlayerOverlay: React.FC<Props> = ({
               : formatClock(nowClock)}
           </span>
           {curStream && (
-            <span className="pill-badge">
+            <button
+              type="button"
+              className="pill-badge pill-badge-btn"
+              title={t("player.change_stream")}
+              onClick={() => setDrawer(drawer === "sources" ? "none" : "sources")}
+            >
+              <Layers size={14} style={{ marginRight: 6 }} />
               {curStream.quality}
               {curStream.hdr ? ` · ${curStream.hdr}` : ""}
               {curStream.audio ? ` · ${curStream.audio}` : ""}
-            </span>
+              {` · ${t("common.sources")}`}
+            </button>
           )}
         </div>
       </div>
@@ -714,6 +733,8 @@ export const PlayerOverlay: React.FC<Props> = ({
 
           <div style={{ display: "flex", alignItems: "center" }}>
             <button
+              type="button"
+              data-testid="player-sources-btn"
               className="btn-secondary"
               style={{ marginRight: 8 }}
               onClick={() => setDrawer(drawer === "sources" ? "none" : "sources")}
@@ -722,6 +743,8 @@ export const PlayerOverlay: React.FC<Props> = ({
               {t("common.sources")}
             </button>
             <button
+              type="button"
+              data-testid="player-subs-btn"
               className="btn-secondary"
               onClick={() => setDrawer(drawer === "subs" ? "none" : "subs")}
             >
@@ -993,12 +1016,13 @@ export const PlayerOverlay: React.FC<Props> = ({
                 ))}
               </div>
             </div>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
               <span style={{ fontSize: 13 }}>{t("player.speed")}</span>
               <div style={{ display: "flex" }}>
                 {[0.75, 1.0, 1.25, 1.5, 2.0].map((sp) => (
                   <button
                     key={sp}
+                    type="button"
                     className={`tab-btn ${playbackSpeed === sp ? "active" : ""}`}
                     style={{ padding: "4px 8px", fontSize: 12, marginLeft: 5 }}
                     onClick={() => onSpeedChange(sp)}
@@ -1008,6 +1032,18 @@ export const PlayerOverlay: React.FC<Props> = ({
                 ))}
               </div>
             </div>
+            <button
+              type="button"
+              className="drawer-item"
+              data-testid="drawer-change-stream-btn"
+              onClick={() => setDrawer("sources")}
+            >
+              <span>
+                <Layers size={15} style={{ marginRight: 8, verticalAlign: "middle" }} />
+                {t("player.change_stream")} ({streams.length})
+              </span>
+              <span style={{ fontSize: 12, opacity: 0.7 }}>›</span>
+            </button>
           </div>
         </div>
       )}
@@ -1056,4 +1092,4 @@ export const PlayerOverlay: React.FC<Props> = ({
       )}
     </div>
   );
-};
+});

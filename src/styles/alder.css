@@ -251,7 +251,7 @@ body.oled-mode .top-bar {
   justify-content: center;
   cursor: pointer;
   position: relative;
-  transition: all 0.16s ease;
+  transition: transform 0.08s ease-out;
 }
 .nav-btn:hover {
   color: var(--text);
@@ -482,7 +482,6 @@ body.oled-mode .browse-backdrop-shade {
   max-width: 420px;
   object-fit: contain;
   margin-bottom: 12px;
-  filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.7));
 }
 
 .hero-meta {
@@ -741,7 +740,7 @@ body.oled-mode .browse-backdrop-shade {
   justify-content: center;
   opacity: 0;
   transform: scale(0.9);
-  transition: all 0.15s ease;
+  transition: transform 0.08s ease-out;
   border: none;
   cursor: pointer;
 }
@@ -804,7 +803,7 @@ body.oled-mode .browse-backdrop-shade {
   border-radius: 14px;
   background: rgba(14, 16, 21, 0.96);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
   
   pointer-events: none;
 }
@@ -886,7 +885,7 @@ body.oled-mode .browse-backdrop-shade {
   border-radius: 20px;
   padding: 24px 28px;
   overflow-y: auto;
-  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.78);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
 }
 
 /* Sources Table */
@@ -1253,8 +1252,21 @@ select:focus,
 
 .player-controls-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+}
+.player-controls-row > * {
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+.pill-badge-btn {
+  cursor: pointer;
+  transition: transform 0.08s ease-out;
+}
+.pill-badge-btn:hover {
+  background: rgba(243, 238, 230, 0.2);
+  border-color: var(--tungsten-rim);
 }
 
 .icon-btn {
@@ -1588,7 +1600,7 @@ select:focus,
   font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: transform 0.08s ease-out;
   white-space: nowrap;
 }
 
@@ -1752,7 +1764,7 @@ select:focus,
   font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: transform 0.08s ease-out;
   white-space: nowrap;
 }
 
@@ -2018,7 +2030,7 @@ select:focus,
   background: #12100e;
   border: 1.5px solid var(--border-strong);
   border-radius: 14px;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.88);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
   z-index: 80;
   padding: 6px;
 }
