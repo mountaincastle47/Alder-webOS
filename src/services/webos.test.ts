@@ -27,17 +27,21 @@ import {
   resolveLibraryTargetId,
 } from "./stremio";
 import {
+  computeOpenSubHashFromChunks,
   computeSubtitleOffset,
   decodeSubtitleBytes,
   findActiveCues,
   getCachedSyncOffset,
+  LiveWebOsAudioVadSyncer,
   LiveWebOsCueSyncer,
+  parseAss,
   parseSmi,
   parseSrtOrVtt,
   sanitizeSrtOrVtt,
   parseSubtitleText,
   setCachedSyncOffset,
 } from "./subtitleSync";
+import { pickBestReferenceSubtitle } from "./stremio";
 import {
   createSkipPromptState,
   dismissSkipPrompt,
@@ -595,6 +599,117 @@ describe("Complete Korean (한국어) i18n anti-leakage & P2P toggle tests", () 
     liveSynced.loadExternal(refCues);
     for (let i = 40; i < 50; i++) liveSynced.onEmbeddedCue(refCues[i].start, refCues[i].end);
     expect(liveSynced.offsetSec).toBe(0);
+  });
+
+  it("recovers positive, negative, and fine offsets in LiveWebOsCueSyncer and handles onSeek & PAL->NTSC", () => {
+    const refCues = [];
+    let t = 40;
+    for (let i = 0; i < 120; i++) {
+      const gap = i % 5 === 0 ? 4.2 + ((i * 19) % 13) * 0.35 : 0.4 + ((i * 11) % 9) * 0.22;
+      t += gap;
+      const dur = 1.6 + ((i * 17) % 15) * 0.14;
+      refCues.push({ start: Number(t.toFixed(2)), end: Number((t + dur).toFixed(2)), text: `R${i}` });
+      t += dur;
+    }
+
+    // Negative shift (-18.45s needed -> external is +18.45s ahead)
+    const lateExt = refCues.map((c) => ({ start: c.start + 18.45, end: c.end + 18.45, text: c.text }));
+    const sNeg = new LiveWebOsCueSyncer();
+    sNeg.loadExternal(lateExt);
+    for (let i = 20; i < 32; i++) sNeg.onEmbeddedCue(refCues[i].start, refCues[i].end);
+    expect(sNeg.appliedOffset).not.toBeNull();
+    expect(Math.abs(sNeg.offsetSec - -18.45)).toBeLessThanOrEqual(0.2);
+
+    // Fine shift (+0.35s)
+    const fineExt = refCues.map((c) => ({ start: c.start - 0.35, end: c.end - 0.35, text: c.text }));
+    const sFine = new LiveWebOsCueSyncer();
+    sFine.loadExternal(fineExt);
+    for (let i = 15; i < 27; i++) sFine.onEmbeddedCue(refCues[i].start, refCues[i].end);
+    expect(sFine.appliedOffset).not.toBeNull();
+    expect(Math.abs(sFine.offsetSec - 0.35)).toBeLessThanOrEqual(0.15);
+
+    // onSeek preserves applied offset while resetting cue buffer
+    sFine.onSeek();
+    expect(sFine.appliedOffset).not.toBeNull();
+
+    // PAL 25fps -> NTSC 23.976fps drift detection
+    const palExt = refCues.map((c) => ({
+      start: c.start * (23.976 / 25.0),
+      end: c.end * (23.976 / 25.0),
+      text: c.text,
+    }));
+    const sPal = new LiveWebOsCueSyncer();
+    sPal.loadExternal(palExt);
+    for (let i = 40; i < 54; i++) sPal.onEmbeddedCue(refCues[i].start, refCues[i].end);
+    expect(Math.abs(sPal.scale - 25.0 / 23.976)).toBeLessThanOrEqual(0.01);
+  });
+
+  it("locks onset-flux Pearson correlation in LiveWebOsAudioVadSyncer", () => {
+    const cues = [
+      { start: 5.0, end: 7.2, text: "1" },
+      { start: 9.0, end: 11.4, text: "2" },
+      { start: 13.5, end: 15.8, text: "3" },
+      { start: 18.2, end: 20.5, text: "4" },
+      { start: 23.0, end: 25.2, text: "5" },
+      { start: 27.5, end: 30.0, text: "6" },
+      { start: 33.0, end: 35.4, text: "7" },
+      { start: 38.0, end: 40.2, text: "8" },
+      { start: 42.5, end: 45.0, text: "9" },
+      { start: 47.0, end: 49.5, text: "10" },
+    ];
+    const shift = 4.2; // audio speech happens 4.2s later than external cue
+    const vad = new LiveWebOsAudioVadSyncer();
+    vad.loadExternal(cues);
+    let lockedOffset: number | null = null;
+    for (let tick = 0; tick < 600; tick++) {
+      const pos = tick * 0.05;
+      const inSpeech = cues.some((c) => pos >= c.start + shift && pos <= c.end + shift);
+      const db = inSpeech ? -14 : -58;
+      const hit = vad.onAudioRms(pos, db);
+      if (hit) lockedOffset = hit.offsetSec;
+    }
+    expect(lockedOffset).not.toBeNull();
+    expect(Math.abs((lockedOffset as number) - shift)).toBeLessThanOrEqual(0.25);
+  });
+
+  it("parses ASS/SSA dialogue events cleanly", () => {
+    const ass = `[Script Info]\nTitle: Test\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.50,0:00:04.25,Default,,0,0,0,,{\\an8}First\\Nline\nDialogue: 0,0:00:06.00,0:00:08.50,Default,,0,0,0,,안녕하세요\n`;
+    const cues = parseAss(ass);
+    expect(cues).toHaveLength(2);
+    expect(cues[0].text).toBe("First\nline");
+    expect(cues[0].start).toBeCloseTo(1.5, 2);
+    expect(parseSubtitleText(ass)).toHaveLength(2);
+  });
+
+  it("computes bit-exact OpenSubtitles 64-bit hash without BigInt", () => {
+    const head = new Uint8Array(65536);
+    const tail = new Uint8Array(65536);
+    head[0] = 0x11;
+    tail[65535] = 0x22;
+    const h = computeOpenSubHashFromChunks(131072, head, tail);
+    expect(h).toMatch(/^[0-9a-f]{16}$/);
+    expect(h).toBe("2200000000020011");
+  });
+
+  it("prioritizes hash -> Stream -> exact release-group+source in pickBestReferenceSubtitle", () => {
+    const subs = [
+      { id: "1", url: "https://s/target", lang: "kor", addonName: "OS", label: "Movie.1080p.WEBRip.YTS.srt", matchType: "i" },
+      { id: "2", url: "https://s/mismatch", lang: "eng", addonName: "OS", label: "Movie.1080p.BluRay.SPARKS.srt", matchType: "i" },
+      { id: "3", url: "https://s/exact", lang: "eng", addonName: "OS", label: "Movie.1080p.WEB-DL.NTb.srt", matchType: "i" },
+    ];
+    expect(
+      pickBestReferenceSubtitle(subs, "https://s/target", { releaseText: "Movie.2160p.WEB-DL.NTb.mkv" })?.url
+    ).toBe("https://s/exact");
+    expect(
+      pickBestReferenceSubtitle(subs, "https://s/target", { releaseText: "Movie.1080p.WEB-DL.UNKNOWN.mkv" })
+    ).toBeUndefined();
+    expect(
+      pickBestReferenceSubtitle(
+        [...subs, { id: "4", url: "https://s/hash", lang: "eng", addonName: "OS", matchType: "h" }],
+        "https://s/target",
+        { releaseText: "Movie.2160p.WEB-DL.NTb.mkv" }
+      )?.url
+    ).toBe("https://s/hash");
   });
 });
 

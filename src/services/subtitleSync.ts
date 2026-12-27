@@ -69,6 +69,34 @@ export interface SyncResult {
 }
 
 /**
+ * Pure 32-bit unsigned (lo, hi) 64-bit OpenSubtitles hash matching Rust u64::wrapping_add
+ * and Kotlin Long. Safe in Chromium 79 / LG webOS 6.0 without BigInt.
+ */
+export function computeOpenSubHashFromChunks(
+  totalSize: number,
+  head: Uint8Array,
+  tail: Uint8Array
+): string {
+  const chunk = 65536;
+  let lo = totalSize >>> 0;
+  let hi = Math.floor(totalSize / 4294967296) >>> 0;
+  const addChunk = (buf: Uint8Array) => {
+    const limit = Math.min(chunk, buf.length) - (Math.min(chunk, buf.length) % 8);
+    for (let i = 0; i < limit; i += 8) {
+      const clo = (buf[i] | (buf[i + 1] << 8) | (buf[i + 2] << 16) | (buf[i + 3] << 24)) >>> 0;
+      const chi = (buf[i + 4] | (buf[i + 5] << 8) | (buf[i + 6] << 16) | (buf[i + 7] << 24)) >>> 0;
+      const nlo = lo + clo;
+      const carry = nlo >= 4294967296 ? 1 : 0;
+      lo = nlo >>> 0;
+      hi = (hi + chi + carry) >>> 0;
+    }
+  };
+  addChunk(head);
+  addChunk(tail);
+  return hi.toString(16).padStart(8, "0") + lo.toString(16).padStart(8, "0");
+}
+
+/**
  * Extracts an optional `?senc=<hint>` query param and strips Stremio's `/subencoding-[^/]+/`
  * server-side transcoder segment (which corrupts legacy CP949/EUC-KR and other non-UTF-8 files
  * into U+FFFD) so we download untouched original bytes.
@@ -522,8 +550,56 @@ export function parseSmi(input: string): SubtitleCue[] {
   return cues;
 }
 
+function parseAssTimestamp(raw: string): number {
+  const m = raw.trim().match(/^(\d+):(\d{2}):(\d{2})[.:](\d{1,2})/);
+  if (!m) return NaN;
+  const h = parseInt(m[1], 10) || 0;
+  const min = parseInt(m[2], 10) || 0;
+  const sec = parseInt(m[3], 10) || 0;
+  const csStr = m[4];
+  const cs = csStr.length === 1 ? (parseInt(csStr, 10) || 0) * 10 : parseInt(csStr.slice(0, 2), 10) || 0;
+  return h * 3600 + min * 60 + sec + cs / 100;
+}
+
+export function parseAss(input: string): SubtitleCue[] {
+  const normalized = input.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const lines = normalized.split("\n");
+  const cues: SubtitleCue[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trimStart();
+    if (!/^dialogue:/i.test(trimmed)) continue;
+    const body = trimmed.slice(9).trimStart();
+    let commaCount = 0;
+    let fieldStart = 0;
+    const fields: string[] = [];
+    for (let c = 0; c < body.length && commaCount < 9; c++) {
+      if (body.charCodeAt(c) === 44) {
+        fields.push(body.slice(fieldStart, c));
+        fieldStart = c + 1;
+        commaCount++;
+      }
+    }
+    if (fields.length < 9) continue;
+    const start = parseAssTimestamp(fields[1]);
+    const end = parseAssTimestamp(fields[2]);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start + 0.08 || end - start > 25) {
+      continue;
+    }
+    const text = cleanCueText(body.slice(fieldStart).replace(/\\N/g, "\n").replace(/\\n/g, "\n"));
+    if (text) {
+      cues.push({ start, end, text });
+    }
+  }
+  cues.sort((a, b) => a.start - b.start);
+  return cues;
+}
+
 export function parseSubtitleText(input: string): SubtitleCue[] {
-  const trimmed = input.trim().slice(0, 1200).toLowerCase();
+  const trimmed = input.trim().slice(0, 2400).toLowerCase();
+  if (trimmed.indexOf("[events]") !== -1 || trimmed.indexOf("dialogue:") !== -1) {
+    const ass = parseAss(input);
+    if (ass.length > 0) return ass;
+  }
   if (trimmed.indexOf("<sami") !== -1 || trimmed.indexOf("<sync start=") !== -1) {
     const smi = parseSmi(input);
     if (smi.length > 0) return smi;
@@ -896,6 +972,71 @@ export function computeSubtitleOffset(
   };
 }
 
+function lowerBoundCueStart(cues: Array<{ start: number }>, target: number): number {
+  let lo = 0;
+  let hi = cues.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (cues[mid].start < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Weighted-median onset residual polish for live embedded->external cue sync.
+ * Computes residual = obs.s - (ext.s + baseOffsetSec) so shifting external cues
+ * by (baseOffsetSec + residual) lands directly on observed embedded cue starts.
+ */
+function refineLiveOffsetWeightedMedianSec(
+  obsCues: Array<{ s: number; e: number }>,
+  extCues: Array<{ start: number; end: number }>,
+  baseOffsetSec: number
+): number {
+  if (obsCues.length < 2 || extCues.length === 0) return baseOffsetSec;
+  const residuals: Array<{ r: number; w: number }> = [];
+  for (let i = 0; i < obsCues.length; i++) {
+    const es = obsCues[i].s;
+    const isTurn = i === 0 || es - obsCues[i - 1].e >= 0.4;
+    const w = isTurn ? 2.0 : 1.0;
+    const targetK = es - baseOffsetSec;
+    const kLo = lowerBoundCueStart(extCues, targetK - 0.6);
+    let bestErr = 999;
+    let bestR = 0;
+    let found = false;
+    for (let j = kLo; j < extCues.length; j++) {
+      const ks = extCues[j].start;
+      if (ks > targetK + 0.6) break;
+      const r = es - (ks + baseOffsetSec);
+      const ae = Math.abs(r);
+      if (ae < bestErr) {
+        bestErr = ae;
+        bestR = r;
+        found = true;
+      }
+    }
+    if (found && bestErr <= 0.45) {
+      residuals.push({ r: bestR, w });
+    }
+  }
+  if (residuals.length < 2) return baseOffsetSec;
+  residuals.sort((a, b) => a.r - b.r);
+  const med = residuals[Math.floor(residuals.length / 2)].r;
+  const devs = residuals.map((x) => Math.abs(x.r - med)).sort((a, b) => a - b);
+  const mad = devs[Math.floor(devs.length / 2)];
+  const thresh = Math.max(0.08, 2.5 * mad);
+  const filtered = residuals.filter((x) => Math.abs(x.r - med) <= thresh);
+  let totalW = 0;
+  for (let i = 0; i < filtered.length; i++) totalW += filtered[i].w;
+  if (filtered.length === 0 || totalW <= 0) return baseOffsetSec;
+  let acc = 0;
+  for (let i = 0; i < filtered.length; i++) {
+    acc += filtered[i].w;
+    if (acc >= totalW * 0.5) return baseOffsetSec + filtered[i].r;
+  }
+  return baseOffsetSec + filtered[filtered.length - 1].r;
+}
+
 /**
  * Lightweight progressive 2-3 cue sequence fingerprinter for HTML5 `<video>.textTracks`
  * on LG webOS when no hash-matched reference addon subtitle is available.
@@ -906,6 +1047,9 @@ export class LiveWebOsCueSyncer {
   private prevTop: { d: number; n: number } | null = null;
   public locked = false;
   public offsetSec = 0;
+  public scale = 1.0;
+  public appliedOffset: number | null = null;
+  public provisional = false;
 
   loadExternal(cues: SubtitleCue[]) {
     this.extCues = cues.slice().sort((a, b) => a.start - b.start);
@@ -917,55 +1061,58 @@ export class LiveWebOsCueSyncer {
     this.prevTop = null;
     this.locked = false;
     this.offsetSec = 0;
+    this.scale = 1.0;
+    this.appliedOffset = null;
+    this.provisional = false;
   }
 
-  onEmbeddedCue(startSec: number, endSec: number): { offsetSec: number; score: number; cues: number } | null {
-    if (this.locked || this.extCues.length < 5) return null;
-    if (!Number.isFinite(startSec) || startSec < 0) return null;
-    const end = Number.isFinite(endSec) && endSec > startSec + 0.08 ? endSec : startSec + 1.8;
-    if (end - startSec > 25) return null;
+  onSeek() {
+    this.obs = [];
+    this.prevTop = null;
+  }
 
-    if (this.obs.some((c) => Math.abs(c.s - startSec) < 0.08)) return null;
-    if (this.obs.length > 0) {
-      const last = this.obs[this.obs.length - 1].s;
-      if (startSec < last - 2 || startSec > last + 45) {
-        this.obs = [];
-        this.prevTop = null;
-      }
-    }
-    this.obs.push({ s: startSec, e: end });
-    if (this.obs.length > 16) this.obs.shift();
-
+  private solveAtScale(
+    scale: number,
+    maxShift: number
+  ): { d: number; sc: number; f1: number; ratio: number; margin: number; agreesPrev: boolean } | null {
     const n = this.obs.length;
-    if (n < 2) return null;
-    const span = this.obs[n - 1].e - this.obs[0].s;
-    if ((n === 2 && span < 2.2) || (n === 3 && span < 3.5) || (n >= 4 && span < 4.8)) return null;
+    const isScaled = Math.abs(scale - 1.0) > 0.005;
+    const workExt = isScaled
+      ? this.extCues.map((c) => {
+          const ns = c.start * scale;
+          return { start: ns, end: Math.max(ns + 0.1, c.end * scale), text: "" };
+        })
+      : this.extCues;
 
-    const maxShift = 180;
     const binSec = 0.1;
     const numBins = Math.floor((maxShift * 2) / binSec) + 1;
     const bins = new Float64Array(numBins);
     const smooth = new Float64Array(numBins);
+    const invBin = 1 / binSec;
 
     for (let i = 0; i < n; i++) {
       const e = this.obs[i];
       const em = (e.s + e.e) * 0.5;
-      for (let j = 0; j < this.extCues.length; j++) {
-        const k = this.extCues[j];
-        if (k.start < e.s - maxShift - 5) continue;
-        if (k.start > e.s + maxShift + 5) break;
+      const kLo = lowerBoundCueStart(workExt, e.s - maxShift - 5);
+      const kMax = e.s + maxShift + 5;
+      for (let j = kLo; j < workExt.length; j++) {
+        const k = workExt[j];
+        if (k.start > kMax) break;
         const km = (k.start + k.end) * 0.5;
-        const pairs = [
-          [e.s - k.start, 2.0],
-          [em - km, 1.5],
-          [e.e - k.end, 1.0],
-        ];
-        for (let p = 0; p < pairs.length; p++) {
-          const d = pairs[p][0];
-          if (Math.abs(d) <= maxShift) {
-            const idx = Math.floor((d + maxShift + binSec * 0.5) / binSec);
-            if (idx >= 0 && idx < numBins) bins[idx] += pairs[p][1];
-          }
+        const d1 = e.s - k.start;
+        if (d1 >= -maxShift && d1 <= maxShift) {
+          const idx1 = Math.floor((d1 + maxShift) * invBin + 0.5);
+          if (idx1 >= 0 && idx1 < numBins) bins[idx1] += 2.0;
+        }
+        const d2 = em - km;
+        if (d2 >= -maxShift && d2 <= maxShift) {
+          const idx2 = Math.floor((d2 + maxShift) * invBin + 0.5);
+          if (idx2 >= 0 && idx2 < numBins) bins[idx2] += 1.5;
+        }
+        const d3 = e.e - k.end;
+        if (d3 >= -maxShift && d3 <= maxShift) {
+          const idx3 = Math.floor((d3 + maxShift) * invBin + 0.5);
+          if (idx3 >= 0 && idx3 < numBins) bins[idx3] += 1.0;
         }
       }
     }
@@ -989,13 +1136,14 @@ export class LiveWebOsCueSyncer {
     peaks.sort((a, b) => b.v - a.v);
 
     const cands: number[] = [];
-    for (const p of peaks) {
-      if (!cands.some((c) => Math.abs(c - p.d) < 1.2)) {
-        cands.push(p.d);
+    for (let i = 0; i < peaks.length; i++) {
+      const pd = peaks[i].d;
+      if (!cands.some((c) => Math.abs(c - pd) < 1.2)) {
+        cands.push(pd);
         if (cands.length >= 6) break;
       }
     }
-    if (!cands.some((c) => Math.abs(c) < 1.2)) cands.push(0);
+    if (!isScaled && !cands.some((c) => Math.abs(c) < 1.2)) cands.push(0);
 
     const obsMerged = mergeIntervalsSec(this.obs.map((c) => ({ s: c.s, e: c.e })));
     const obsStarts = this.obs.map((c) => c.s);
@@ -1003,14 +1151,15 @@ export class LiveWebOsCueSyncer {
     const winHi = this.obs[n - 1].e + 1.8;
 
     const evalCand = (d: number) => {
+      const kLo = lowerBoundCueStart(workExt, winLo - d - 25);
       const shifted: Array<{ s: number; e: number }> = [];
-      for (let j = 0; j < this.extCues.length; j++) {
-        const ks = this.extCues[j].start + d;
+      for (let j = kLo; j < workExt.length; j++) {
+        const ks = workExt[j].start + d;
         if (ks > winHi) break;
-        const ke = this.extCues[j].end + d;
+        const ke = workExt[j].end + d;
         if (ke >= winLo) {
-          const cs = Math.max(ks, winLo);
-          const ce = Math.min(ke, winHi);
+          const cs = ks > winLo ? ks : winLo;
+          const ce = ke < winHi ? ke : winHi;
           if (ce > cs) shifted.push({ s: cs, e: ce });
         }
       }
@@ -1030,17 +1179,21 @@ export class LiveWebOsCueSyncer {
       }
       const f1 = (2 * overlap) / (obsMerged.total + km.total + 1e-6);
       let startSum = 0;
+      let startW = 0;
       for (let oi = 0; oi < obsStarts.length; oi++) {
         const es = obsStarts[oi];
+        const isTurn = oi === 0 || es - this.obs[oi - 1].e >= 0.4;
+        const w = isTurn ? 2.0 : 1.0;
         let best = 999;
         for (let si = 0; si < shifted.length; si++) {
           const err = Math.abs(es - shifted[si].s);
           if (err < best) best = err;
         }
-        if (best < 0.42) startSum += 1 - best / 0.42;
+        if (best < 0.45) startSum += w * (1 - best / 0.45);
+        startW += w;
       }
-      const edge = startSum / obsStarts.length;
-      return { sc: 0.65 * f1 + 0.35 * edge, f1 };
+      const edge = startW > 0 ? startSum / startW : 0;
+      return { sc: 0.55 * f1 + 0.45 * edge, f1 };
     };
 
     const evals = cands.map((cd) => {
@@ -1061,11 +1214,9 @@ export class LiveWebOsCueSyncer {
     evals.sort((a, b) => b.sc - a.sc);
     const top = evals[0];
     if (!top) return null;
-    const medD = refineOffsetWeightedMedianSec(
-      this.extCues.map((c) => c.start),
-      this.obs.map((c) => ({ s: c.s, e: c.e })),
-      top.d
-    );
+
+    // Fixed sign: obs.s - (ext.s + baseOffsetSec)
+    const medD = refineLiveOffsetWeightedMedianSec(this.obs, workExt, top.d);
     const medR = evalCand(medD);
     if (medR.sc >= top.sc - 0.015) {
       top.d = medD;
@@ -1087,21 +1238,363 @@ export class LiveWebOsCueSyncer {
     const second = runner ? runner.sc : 0;
     const ratio = top.sc / Math.max(second, 0.05);
     const margin = top.sc - second;
-    const agreesPrev = this.prevTop !== null && this.prevTop.n === n - 1 && Math.abs(top.d - this.prevTop.d) <= 0.3;
-    this.prevTop = { d: top.d, n };
+    const agreesPrev =
+      !isScaled && this.prevTop !== null && this.prevTop.n === n - 1 && Math.abs(top.d - this.prevTop.d) <= 0.3;
+    if (!isScaled) {
+      this.prevTop = { d: top.d, n };
+    }
+    return { d: top.d, sc: top.sc, f1: top.f1, ratio, margin, agreesPrev };
+  }
 
-    const ok =
-      (n === 2 && top.f1 >= 0.74 && top.sc >= 0.76 && ratio >= 1.48 && margin >= 0.2) ||
-      (n === 3 && ((agreesPrev && top.f1 >= 0.56 && top.sc >= 0.58 && ratio >= 1.15 && margin >= 0.08) || (top.f1 >= 0.62 && top.sc >= 0.64 && ratio >= 1.32 && margin >= 0.14))) ||
-      (n >= 4 && ((agreesPrev && top.f1 >= 0.48 && top.sc >= 0.5 && ratio >= 1.12 && margin >= 0.07) || (top.f1 >= 0.46 && top.sc >= 0.5 && ratio >= 1.24 && margin >= 0.09) || (n >= 7 && top.f1 >= 0.4 && top.sc >= 0.44 && ratio >= 1.15 && margin >= 0.06)));
-    if (!ok) return null;
+  onEmbeddedCue(
+    startSec: number,
+    endSec: number
+  ): { offsetSec: number; scale: number; score: number; cues: number } | null {
+    if (this.locked || this.extCues.length < 5) return null;
+    if (!Number.isFinite(startSec) || startSec < 0) return null;
+    const end = Number.isFinite(endSec) && endSec > startSec + 0.08 ? endSec : startSec + 1.8;
+    if (end - startSec > 25) return null;
+
+    if (this.obs.some((c) => Math.abs(c.s - startSec) < 0.08)) return null;
+    if (this.obs.length > 0) {
+      const last = this.obs[this.obs.length - 1].s;
+      if (startSec < last - 2 || startSec > last + 45) {
+        this.obs = [];
+        this.prevTop = null;
+      }
+    }
+    this.obs.push({ s: startSec, e: end });
+    if (this.obs.length > 16) this.obs.shift();
+
+    const n = this.obs.length;
+    if (n < 2) return null;
+    const span = this.obs[n - 1].e - this.obs[0].s;
+    if ((n === 2 && span < 2.2) || (n === 3 && span < 3.5) || (n >= 4 && span < 4.8)) return null;
+
+    const searchWin = n === 2 ? 180 : 360;
+    let bestScale = 1.0;
+    let top = this.solveAtScale(1.0, searchWin);
+    let ok = false;
+
+    if (top) {
+      const extremeOff = Math.abs(top.d) > 180;
+      if (extremeOff) {
+        ok =
+          (n >= 5 && top.agreesPrev && top.f1 >= 0.54 && top.sc >= 0.54 && top.ratio >= 1.22 && top.margin >= 0.09) ||
+          (n >= 6 && top.f1 >= 0.52 && top.sc >= 0.52 && top.ratio >= 1.22 && top.margin >= 0.09) ||
+          (n >= 9 && top.f1 >= 0.46 && top.sc >= 0.46 && top.ratio >= 1.16 && top.margin >= 0.075);
+      } else {
+        ok =
+          (n === 2 && top.f1 >= 0.74 && top.sc >= 0.76 && top.ratio >= 1.48 && top.margin >= 0.2) ||
+          (n === 3 &&
+            ((top.agreesPrev && top.f1 >= 0.56 && top.sc >= 0.58 && top.ratio >= 1.15 && top.margin >= 0.08) ||
+              (top.f1 >= 0.62 && top.sc >= 0.64 && top.ratio >= 1.32 && top.margin >= 0.14))) ||
+          (n >= 4 &&
+            ((top.agreesPrev && top.f1 >= 0.48 && top.sc >= 0.5 && top.ratio >= 1.12 && top.margin >= 0.07) ||
+              (top.f1 >= 0.46 && top.sc >= 0.5 && top.ratio >= 1.24 && top.margin >= 0.09) ||
+              (n >= 7 && top.f1 >= 0.4 && top.sc >= 0.44 && top.ratio >= 1.15 && top.margin >= 0.06)));
+      }
+    }
+
+    // PAL <-> NTSC framerate drift fallback at >= 6 cues
+    if (!ok && n >= 6 && span >= 12) {
+      const candidates = [25.0 / 23.976, 23.976 / 25.0, 25.0 / 24.0, 24.0 / 25.0];
+      let bestScaled: ReturnType<LiveWebOsCueSyncer["solveAtScale"]> = null;
+      let bestScaledFactor = 1.0;
+      for (let si = 0; si < candidates.length; si++) {
+        const sc = candidates[si];
+        const r = this.solveAtScale(sc, 360);
+        if (r && r.f1 >= 0.62 && r.sc >= 0.6 && r.ratio >= 1.3 && r.margin >= 0.12) {
+          if (!bestScaled || r.sc > bestScaled.sc) {
+            bestScaled = r;
+            bestScaledFactor = sc;
+          }
+        }
+      }
+      if (bestScaled) {
+        top = bestScaled;
+        bestScale = bestScaledFactor;
+        ok = true;
+      }
+    }
+
+    if (!ok || !top) return null;
 
     const nextOff = Math.abs(top.d) >= 0.08 ? Math.round(top.d * 100) / 100 : 0;
-    if (n >= 6) this.locked = true;
-    if (this.prevTop && Math.abs(nextOff - this.offsetSec) < 0.06 && n > 2 && this.offsetSec !== 0) {
+    const isProv = n === 2;
+    const prevApplied = this.appliedOffset;
+    const scaleChanged = Math.abs(bestScale - this.scale) > 0.005;
+
+    if (n >= 8 && !isProv) {
+      this.locked = true;
+    }
+
+    if (
+      prevApplied !== null &&
+      !scaleChanged &&
+      Math.abs(nextOff - prevApplied) < 0.06 &&
+      !(this.provisional && !isProv)
+    ) {
       return null;
     }
+
     this.offsetSec = nextOff;
-    return { offsetSec: this.offsetSec, score: top.sc, cues: n };
+    this.scale = bestScale;
+    this.appliedOffset = nextOff;
+    this.provisional = isProv;
+    return { offsetSec: this.offsetSec, scale: this.scale, score: top.sc, cues: n };
+  }
+}
+
+/**
+ * 20Hz (50ms) onset-flux Pearson cross-correlation + parabolic sub-bin interpolation
+ * matching sub_autosync.lua and LiveSubtitleAutoSyncer.kt.
+ * Used as a safe fallback on CORS-enabled streams when no reference/embedded track exists.
+ */
+export class LiveWebOsAudioVadSyncer {
+  private extCues: SubtitleCue[] = [];
+  private samples: Array<{ t: number; db: number }> = [];
+  private lastCand: { d: number; t: number } | null = null;
+  private lockedR = -1;
+  public locked = false;
+  public appliedOffset: number | null = null;
+  public offsetSec = 0;
+
+  private static readonly STEP = 0.05;
+  private static readonly MAX_SHIFT = 120;
+  private static readonly MIN_SAMPLES = 200; // 10s @ 20Hz
+  private static readonly MAX_SAMPLES = 600; // 30s @ 20Hz
+
+  loadExternal(cues: SubtitleCue[]) {
+    this.extCues = cues.slice().sort((a, b) => a.start - b.start);
+    this.reset();
+  }
+
+  reset() {
+    this.samples = [];
+    this.lastCand = null;
+    this.lockedR = -1;
+    this.locked = false;
+    this.appliedOffset = null;
+    this.offsetSec = 0;
+  }
+
+  onSeek() {
+    this.samples = [];
+    this.lastCand = null;
+  }
+
+  onAudioRms(posSec: number, rmsDbRaw: number): { offsetSec: number; r: number; margin: number } | null {
+    if (this.locked || this.extCues.length < 10 || !Number.isFinite(posSec) || posSec < 0) return null;
+    const db = Number.isFinite(rmsDbRaw) ? Math.max(-80, Math.min(0, rmsDbRaw)) : -80;
+
+    if (this.samples.length > 0) {
+      const prev = this.samples[this.samples.length - 1].t;
+      if (posSec < prev - 0.5 || posSec > prev + 3.0) {
+        this.samples = [];
+        this.lastCand = null;
+        return null;
+      }
+    }
+    this.samples.push({ t: posSec, db });
+    if (this.samples.length > LiveWebOsAudioVadSyncer.MAX_SAMPLES) {
+      this.samples.shift();
+    }
+    const n = this.samples.length;
+    if (n < LiveWebOsAudioVadSyncer.MIN_SAMPLES || n % 10 !== 0) return null;
+
+    const t0 = this.samples[0].t;
+    const t1 = this.samples[n - 1].t;
+    if (t1 - t0 < 9.5) return null;
+
+    const dbs = this.samples.map((s) => s.db).sort((a, b) => a - b);
+    const p12 = dbs[Math.max(0, Math.floor(n * 0.12))];
+    const p85 = dbs[Math.max(0, Math.floor(n * 0.85))];
+    const dr = p85 - p12;
+    if (dr < 6.0) return null;
+
+    const step = LiveWebOsAudioVadSyncer.STEP;
+    const gridLen = Math.floor((t1 - t0) / step) + 1;
+    if (gridLen < 180 || gridLen > 900) return null;
+
+    const aRaw = new Float64Array(gridLen);
+    for (let i = 0; i < n; i++) {
+      const g = Math.floor((this.samples[i].t - t0) / step + 0.5);
+      if (g >= 0 && g < gridLen) {
+        let norm = (this.samples[i].db - p12) / dr;
+        if (norm < 0) norm = 0;
+        else if (norm > 1) norm = 1;
+        if (norm > aRaw[g]) aRaw[g] = norm;
+      }
+    }
+
+    const a = new Float64Array(gridLen);
+    let sumA = 0;
+    let sumA2 = 0;
+    let activeBins = 0;
+    let bursts = 0;
+    let firstSp = -1;
+    let lastSp = -1;
+    let prevOn = false;
+    for (let g = 0; g < gridLen; g++) {
+      let acc = 2 * aRaw[g];
+      let wSum = 2;
+      if (g >= 1) { acc += aRaw[g - 1]; wSum += 1; }
+      if (g + 1 < gridLen) { acc += aRaw[g + 1]; wSum += 1; }
+      const baseV = acc / wSum;
+      let flux = 0;
+      if (g >= 2) {
+        const diff = baseV - aRaw[g - 2];
+        if (diff > 0.12) flux = Math.min(0.45, diff * 0.8);
+      }
+      const v = Math.min(1.35, baseV + flux);
+      a[g] = v;
+      sumA += v;
+      sumA2 += v * v;
+      const isOn = baseV >= 0.42;
+      if (isOn) {
+        activeBins++;
+        if (firstSp < 0) firstSp = g;
+        lastSp = g;
+        if (!prevOn) bursts++;
+      }
+      prevOn = isOn;
+    }
+
+    const fracA = activeBins / gridLen;
+    if (fracA < 0.12 || fracA > 0.88 || bursts < 4 || firstSp < 0 || (lastSp - firstSp) * step < 8.0) {
+      return null;
+    }
+    const varA = sumA2 - (sumA * sumA) / gridLen;
+    if (varA < 1.2) return null;
+
+    const maxShift = LiveWebOsAudioVadSyncer.MAX_SHIFT;
+    const kOrigin = t0 - maxShift;
+    const padSteps = Math.floor((maxShift * 2) / step);
+    const kLen = gridLen + padSteps + 4;
+    const kGrid = new Float64Array(kLen);
+    const onsetSteps = Math.floor(0.3 / step);
+    const startI = lowerBoundCueStart(this.extCues, kOrigin - 25);
+    const kEndTime = t1 + maxShift + 2;
+    for (let i = startI; i < this.extCues.length; i++) {
+      const c = this.extCues[i];
+      if (c.start > kEndTime) break;
+      const g1 = Math.max(0, Math.floor((c.start - kOrigin) / step));
+      const g2 = Math.min(kLen - 1, Math.floor((c.end - kOrigin) / step));
+      const gOn = Math.min(g2, g1 + onsetSteps - 1);
+      for (let g = g1; g <= gOn; g++) kGrid[g] = 1.5;
+      for (let g = gOn + 1; g <= g2; g++) kGrid[g] = 1.0;
+    }
+
+    const kPref = new Float64Array(kLen + 1);
+    const k2Pref = new Float64Array(kLen + 1);
+    for (let idx = 0; idx < kLen; idx++) {
+      const kv = kGrid[idx];
+      kPref[idx + 1] = kPref[idx] + kv;
+      k2Pref[idx + 1] = k2Pref[idx] + kv * kv;
+    }
+
+    const maxLag = Math.floor(maxShift / step);
+    const corrAtLag = (lagSteps: number): number => {
+      const base = maxLag - lagSteps;
+      if (base < 0 || base + gridLen > kLen) return -1;
+      const sumK = kPref[base + gridLen] - kPref[base];
+      if (sumK < 12) return -1;
+      const sumK2 = k2Pref[base + gridLen] - k2Pref[base];
+      const varK = sumK2 - (sumK * sumK) / gridLen;
+      if (varK < 1.5) return -1;
+      let dot = 0;
+      for (let g = 0; g < gridLen; g++) {
+        const kv = kGrid[base + g];
+        if (kv > 0) dot += a[g] * kv;
+      }
+      const cov = dot - (sumA * sumK) / gridLen;
+      return cov / Math.sqrt(varA * varK);
+    };
+
+    const coarse: Array<{ lag: number; r: number }> = [];
+    for (let lag = -maxLag; lag <= maxLag; lag += 4) {
+      coarse.push({ lag, r: corrAtLag(lag) });
+    }
+    coarse.sort((x, y) => y.r - x.r);
+
+    const topLags: number[] = [];
+    for (let i = 0; i < coarse.length; i++) {
+      const cl = coarse[i].lag;
+      if (!topLags.some((t) => Math.abs(t - cl) < 40)) {
+        topLags.push(cl);
+        if (topLags.length >= 3) break;
+      }
+    }
+
+    let bestR = -1;
+    let bestLag = 0;
+    for (let i = 0; i < topLags.length; i++) {
+      const c = topLags[i];
+      for (let lag = c - 4; lag <= c + 4; lag++) {
+        const r = corrAtLag(lag);
+        if (r > bestR) {
+          bestR = r;
+          bestLag = lag;
+        }
+      }
+    }
+
+    let subLag = bestLag;
+    const rPrev = corrAtLag(bestLag - 1);
+    const rNext = corrAtLag(bestLag + 1);
+    const denom = rPrev - 2 * bestR + rNext;
+    if (Math.abs(denom) > 1e-6) {
+      const frac = (0.5 * (rPrev - rNext)) / denom;
+      if (frac > -0.5 && frac < 0.5) subLag = bestLag + frac;
+    }
+
+    let secondR = -1;
+    for (let i = 0; i < coarse.length; i++) {
+      if (Math.abs(coarse[i].lag - bestLag) >= 40) {
+        secondR = coarse[i].r;
+        break;
+      }
+    }
+    const margin = bestR - Math.max(secondR, 0);
+    const bestOffset = subLag * step;
+
+    let strong = false;
+    let candR = 0.26;
+    let candM = 0.08;
+    let candDt = 1.2;
+    if (n < 240) {
+      strong = bestR >= 0.56 && margin >= 0.16;
+      candR = 0.42; candM = 0.12; candDt = 1.2;
+    } else if (n < 360) {
+      strong = bestR >= 0.40 && margin >= 0.12;
+      candR = 0.32; candM = 0.09; candDt = 1.0;
+    } else {
+      strong = bestR >= 0.30 && margin >= 0.09;
+    }
+    let confirmed = false;
+    if (!strong && bestR >= candR && margin >= candM) {
+      if (this.lastCand && posSec - this.lastCand.t >= candDt && Math.abs(this.lastCand.d - bestOffset) <= 0.3) {
+        confirmed = true;
+      } else if (!this.lastCand || Math.abs(this.lastCand.d - bestOffset) > 0.3) {
+        this.lastCand = { d: bestOffset, t: posSec };
+      }
+    } else if (!strong) {
+      this.lastCand = null;
+    }
+    if (!strong && !confirmed) return null;
+
+    const isFinal = n >= 440 || (bestR >= 0.58 && margin >= 0.16);
+    const shouldUpdate =
+      this.appliedOffset === null ||
+      (bestR >= this.lockedR + 0.08 && Math.abs(bestOffset - this.appliedOffset) >= 0.08);
+    if (isFinal) this.locked = true;
+    if (!shouldUpdate) return null;
+
+    const finalOff = Math.abs(bestOffset) >= 0.08 ? Math.round(bestOffset * 100) / 100 : 0;
+    this.appliedOffset = finalOff;
+    this.offsetSec = finalOff;
+    this.lockedR = bestR;
+    return { offsetSec: finalOff, r: bestR, margin };
   }
 }

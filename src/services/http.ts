@@ -4,6 +4,12 @@ export interface HttpResponse {
   contentType?: string;
 }
 
+export interface OpenSubtitlesHashResult {
+  hash: string;
+  size: number;
+  corsAllowed?: boolean;
+}
+
 const SERVICE_URI = __NO_P2P__
   ? "luna://com.mountaincastle47.alderdirect.service"
   : "luna://com.mountaincastle47.alder.service";
@@ -83,6 +89,7 @@ export function callLunaFetch(
     body?: string;
     timeoutMs?: number;
     binaryBase64?: boolean;
+    unpackSubtitle?: boolean;
   }
 ): Promise<{ status: number; body: string; contentType?: string }> {
   const params = {
@@ -92,6 +99,7 @@ export function callLunaFetch(
     body: options?.body,
     timeoutMs: options?.timeoutMs ?? 12000,
     binaryBase64: Boolean(options?.binaryBase64),
+    unpackSubtitle: Boolean(options?.unpackSubtitle),
   };
 
   const Bridge = getServiceBridgeCtor();
@@ -171,6 +179,183 @@ export function callLunaFetch(
   });
 }
 
+export function callLunaOpenSubHash(
+  url: string,
+  options?: {
+    headers?: Record<string, string>;
+    timeoutMs?: number;
+  }
+): Promise<OpenSubtitlesHashResult> {
+  const params = {
+    url,
+    headers: options?.headers ?? {},
+    timeoutMs: options?.timeoutMs ?? 2500,
+  };
+
+  const Bridge = getServiceBridgeCtor();
+  if (Bridge) {
+    return new Promise((resolve, reject) => {
+      const bridge = new Bridge();
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try {
+          if (typeof bridge.cancel === "function") bridge.cancel();
+        } catch {
+          // ignore
+        }
+        reject(new Error("Luna opensubHash timeout"));
+      }, (options?.timeoutMs ?? 2500) + 1500);
+
+      bridge.onservicecallback = (msg: string) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        let res: any;
+        try {
+          res = JSON.parse(msg);
+        } catch {
+          reject(new Error("Invalid JSON from Luna opensubHash"));
+          return;
+        }
+        if (res && res.returnValue && typeof res.hash === "string" && typeof res.size === "number") {
+          resolve({
+            hash: res.hash,
+            size: res.size,
+            corsAllowed: Boolean(res.corsAllowed),
+          });
+        } else {
+          reject(new Error((res && res.errorText) || "Luna opensubHash failed"));
+        }
+      };
+
+      try {
+        bridge.call(`${SERVICE_URI}/opensubHash`, JSON.stringify(params));
+      } catch (err: any) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(new Error((err && err.message) || "PalmServiceBridge call failed"));
+        }
+      }
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    const svc = window.webOS?.service;
+    if (!svc) {
+      reject(new Error("webOS Luna service unavailable"));
+      return;
+    }
+    svc.request(SERVICE_URI, {
+      method: "opensubHash",
+      parameters: params,
+      onSuccess: (res: any) => {
+        if (res && res.returnValue && typeof res.hash === "string" && typeof res.size === "number") {
+          resolve({
+            hash: res.hash,
+            size: res.size,
+            corsAllowed: Boolean(res.corsAllowed),
+          });
+        } else {
+          reject(new Error(res?.errorText || "Luna opensubHash failed"));
+        }
+      },
+      onFailure: (err: any) => {
+        reject(new Error(err?.errorText || err?.message || "Luna opensubHash error"));
+      },
+    });
+  });
+}
+
+function computeOsHashBrowser(totalSize: number, head: Uint8Array, tail: Uint8Array): string {
+  const chunk = 65536;
+  let lo = totalSize >>> 0;
+  let hi = Math.floor(totalSize / 4294967296) >>> 0;
+  const addChunk = (buf: Uint8Array) => {
+    const limit = Math.min(chunk, buf.length) - (Math.min(chunk, buf.length) % 8);
+    for (let i = 0; i < limit; i += 8) {
+      const clo = (buf[i] | (buf[i + 1] << 8) | (buf[i + 2] << 16) | (buf[i + 3] << 24)) >>> 0;
+      const chi = (buf[i + 4] | (buf[i + 5] << 8) | (buf[i + 6] << 16) | (buf[i + 7] << 24)) >>> 0;
+      const nlo = lo + clo;
+      const carry = nlo >= 4294967296 ? 1 : 0;
+      lo = nlo >>> 0;
+      hi = (hi + chi + carry) >>> 0;
+    }
+  };
+  addChunk(head);
+  addChunk(tail);
+  return hi.toString(16).padStart(8, "0") + lo.toString(16).padStart(8, "0");
+}
+
+function parseContentRangeTotal(cr: string | null): number | null {
+  if (!cr) return null;
+  const slash = cr.lastIndexOf("/");
+  if (slash === -1) return null;
+  const tail = cr.slice(slash + 1).trim();
+  if (!tail || tail === "*") return null;
+  const n = parseInt(tail, 10);
+  return n > 0 && Number.isFinite(n) ? n : null;
+}
+
+export async function computeOpenSubtitlesHash(
+  url: string,
+  options?: {
+    headers?: Record<string, string>;
+    timeoutMs?: number;
+  }
+): Promise<OpenSubtitlesHashResult | null> {
+  if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+    return null;
+  }
+  const timeoutMs = options?.timeoutMs ?? 2500;
+  if (isWebOS()) {
+    try {
+      return await callLunaOpenSubHash(url, { headers: options?.headers, timeoutMs });
+    } catch {
+      // Fallback to direct browser Range fetch below
+    }
+  }
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const headRes = await fetch(url, {
+      method: "GET",
+      headers: { ...(options?.headers || {}), Range: "bytes=0-65535" },
+      signal: controller ? controller.signal : undefined,
+    });
+    if (headRes.status !== 206) return null;
+    const totalSize = parseContentRangeTotal(headRes.headers.get("content-range"));
+    if (!totalSize || totalSize < 131072) return null;
+    const headBuf = new Uint8Array(await headRes.arrayBuffer());
+    if (headBuf.length < 65536) return null;
+
+    const tailStart = totalSize - 65536;
+    const tailEnd = totalSize - 1;
+    const tailUrl = headRes.url || url;
+    const tailRes = await fetch(tailUrl, {
+      method: "GET",
+      headers: { ...(options?.headers || {}), Range: `bytes=${tailStart}-${tailEnd}` },
+      signal: controller ? controller.signal : undefined,
+    });
+    if (tailRes.status !== 206) return null;
+    const tailBuf = new Uint8Array(await tailRes.arrayBuffer());
+    if (tailBuf.length < 65536) return null;
+
+    const corsAllowed = (headRes.headers.get("access-control-allow-origin") || "").trim() === "*";
+    return {
+      hash: computeOsHashBrowser(totalSize, headBuf.subarray(0, 65536), tailBuf.subarray(0, 65536)),
+      size: totalSize,
+      corsAllowed,
+    };
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -225,6 +410,7 @@ export async function nativeFetchBytes(
     method?: string;
     headers?: Record<string, string>;
     timeoutMs?: number;
+    unpackSubtitle?: boolean;
   }
 ): Promise<{ status: number; bytes: Uint8Array; contentType?: string }> {
   if (isWebOS()) {
@@ -234,6 +420,7 @@ export async function nativeFetchBytes(
         headers: options?.headers,
         timeoutMs: options?.timeoutMs ?? 12000,
         binaryBase64: true,
+        unpackSubtitle: options?.unpackSubtitle,
       });
       return {
         status: res.status,

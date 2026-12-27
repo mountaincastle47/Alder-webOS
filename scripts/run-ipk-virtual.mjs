@@ -153,7 +153,17 @@ execFileSync(
   { stdio: "ignore" }
 );
 const mp4Bytes = fs.readFileSync(sampleMp4Path);
-console.log(`TEST_MP4_READY: ${(mp4Bytes.length / 1024).toFixed(1)} KiB (16s 720p H.264 + AAC)`);
+const mp4Hash =
+  mp4Bytes.length >= 131072
+    ? extractedService.computeOpenSubHashFromChunks(
+        mp4Bytes.length,
+        mp4Bytes.subarray(0, 65536),
+        mp4Bytes.subarray(mp4Bytes.length - 65536)
+      )
+    : null;
+console.log(
+  `TEST_MP4_READY: ${(mp4Bytes.length / 1024).toFixed(1)} KiB (16s 720p H.264 + AAC) | OS_HASH=${mp4Hash || "NONE"}`
+);
 
 // 4. Prepare reference English SRT and shifted Korean SMI (+4.0s offset for live Auto-Sync test!)
 const enRefSrt = [
@@ -230,7 +240,11 @@ const bridgeShim = `<script>
   };
   window.PalmServiceBridge.prototype.call = function(uri, payloadStr) {
     var self = this;
-    var endpoint = uri.indexOf("/ping") !== -1 ? "/__luna__/ping" : "/__luna__/fetch";
+    var endpoint = uri.indexOf("/ping") !== -1
+      ? "/__luna__/ping"
+      : uri.indexOf("/opensubHash") !== -1
+      ? "/__luna__/opensubHash"
+      : "/__luna__/fetch";
     fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -269,6 +283,38 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (urlPath === "/__luna__/opensubHash" && req.method === "POST") {
+    try {
+      const payload = JSON.parse(await readReqBody(req));
+      extractedService.performOpenSubHash(
+        {
+          url: payload.url,
+          headers: payload.headers || {},
+          timeoutMs: payload.timeoutMs || 2500,
+        },
+        (err, result) => {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          if (err) {
+            res.end(JSON.stringify({ returnValue: false, errorText: err.message || String(err) }));
+          } else {
+            res.end(
+              JSON.stringify({
+                returnValue: true,
+                hash: result.hash,
+                size: result.size,
+                corsAllowed: Boolean(result.corsAllowed),
+              })
+            );
+          }
+        }
+      );
+    } catch (err) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ returnValue: false, errorText: String(err) }));
+    }
+    return;
+  }
+
   if (urlPath === "/__luna__/fetch" && req.method === "POST") {
     try {
       const payload = JSON.parse(await readReqBody(req));
@@ -295,6 +341,7 @@ const server = http.createServer(async (req, res) => {
           body: payload.body,
           timeoutMs: payload.timeoutMs || 12000,
           binaryBase64: Boolean(payload.binaryBase64),
+          unpackSubtitle: Boolean(payload.unpackSubtitle),
         },
         0,
         (err, result) => {
@@ -475,12 +522,18 @@ const server = http.createServer(async (req, res) => {
     );
     return;
   }
-  if (urlPath === "/mock-addon/subtitles/movie/tt9999999.json") {
+  if (urlPath.startsWith("/mock-addon/subtitles/movie/tt9999999")) {
+    const hashMatched = Boolean(mp4Hash && urlPath.includes(`videoHash=${mp4Hash}`));
     res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
     res.end(
       JSON.stringify({
         subtitles: [
-          { id: "en-ref", url: `${baseUrl}/mock-media/ref-en.srt`, lang: "eng", m: "h" },
+          {
+            id: "en-ref",
+            url: `${baseUrl}/mock-media/ref-en.srt`,
+            lang: "eng",
+            m: hashMatched ? "h" : "i",
+          },
           { id: "ko-shifted", url: `${baseUrl}/mock-media/shifted-ko.smi`, lang: "kor", m: "i" },
         ],
       })

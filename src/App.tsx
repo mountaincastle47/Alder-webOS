@@ -11,7 +11,7 @@ import { LibraryPage } from "./pages/LibraryPage";
 import { SearchPage, type SearchState } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { pickBestAudioTrackIndex } from "./services/audioSelector";
-import { nativeFetchBytes, platformBack } from "./services/http";
+import { computeOpenSubtitlesHash, nativeFetchBytes, platformBack } from "./services/http";
 import { useI18n } from "./services/i18n";
 import { inferOriginalLanguage, parseLangPrefs } from "./services/languages";
 import { fetchAnimeAiringSeason, fetchAnimeScheduleToday } from "./services/metadata";
@@ -67,12 +67,10 @@ import {
   decodeSubtitleBytes,
   extractEmbeddedTrackCues,
   getCachedSyncEntry,
-  getCachedSyncOffset,
   LiveWebOsCueSyncer,
   parseSubtitleText,
   rawSubtitleUrl,
   setCachedSyncEntry,
-  setCachedSyncOffset,
   type SubtitleCue,
 } from "./services/subtitleSync";
 import { checkForUpdate } from "./services/updater";
@@ -110,6 +108,9 @@ interface PlaybackSession {
   attempts: number;
   startSecs: number;
   isBinge?: boolean;
+  videoHash?: string;
+  videoSize?: number;
+  streamCorsAllowed?: boolean;
 }
 
 export const App: React.FC = () => {
@@ -193,10 +194,33 @@ export const App: React.FC = () => {
   const subManualOverrideRef = useRef(false);
   const activeSubUrlRef = useRef<string | null>(null);
   const activeSubRef = useRef<AddonSubtitle | null>(null);
+  const activeSubRawCuesRef = useRef<SubtitleCue[]>([]);
+  const liveSyncerRef = useRef<LiveWebOsCueSyncer | null>(null);
+  const liveTrackCleanupRef = useRef<(() => void) | null>(null);
+  const streamSubGenRef = useRef(0);
   const rawLibraryMapRef = useRef<Map<string, any>>(new Map());
   const activeMarkerRef = useRef<TimelineMarker | null>(null);
   const hasRenderedVideoRef = useRef(false);
   const noVideoTimerRef = useRef<number | undefined>(undefined);
+
+  const cleanupLiveSync = useCallback(() => {
+    if (liveTrackCleanupRef.current) {
+      try {
+        liveTrackCleanupRef.current();
+      } catch {
+        // ignore
+      }
+      liveTrackCleanupRef.current = null;
+    }
+    liveSyncerRef.current = null;
+  }, []);
+
+  const buildSyncCacheKey = useCallback((sess: PlaybackSession | null, subUrl: string | null | undefined): string => {
+    if (!sess || !subUrl) return "";
+    const st = sess.streams[sess.currentIdx];
+    const streamId = sess.videoHash || st?.release || st?.url || String(sess.currentIdx);
+    return `${sess.videoId}:${streamId}:${subUrl}`;
+  }, []);
 
   const teardownVideoElement = useCallback((vid: HTMLVideoElement | null) => {
     if (noVideoTimerRef.current) {
@@ -656,24 +680,172 @@ export const App: React.FC = () => {
     setEmbeddedTextTracks(tTracks);
   }, []);
 
-  const runAutoSyncAgainstRef = useCallback(
-    async (targetCues: SubtitleCue[], targetSub: AddonSubtitle | null, allSubs: AddonSubtitle[]) => {
-      if (!activeProfile || activeProfile.settings.autoSyncSubs === false) return;
-      if (subManualOverrideRef.current) return;
-      if (targetCues.length < 8) return;
+  const attachEmbeddedCueSync = useCallback(
+    (rawCues: SubtitleCue[], targetSub: AddonSubtitle | null, cacheKey: string): boolean => {
+      cleanupLiveSync();
+      if (!activeProfile || activeProfile.settings.autoSyncSubs === false) return false;
+      if (subManualOverrideRef.current || rawCues.length < 5) return false;
+      const vid = videoRef.current;
+      if (!vid || !vid.textTracks) return false;
 
-      const curSess = sessionRef.current;
-      const effSub = targetSub || activeSubRef.current;
-      const cacheKey = curSess && effSub ? `${curSess.videoId}:${effSub.url}` : "";
-      if (cacheKey) {
-        const cached = getCachedSyncOffset(cacheKey);
-        if (cached !== null) {
-          setSubDelaySec(cached);
-          setSubAutoSyncStatus(
-            t("player.synced_cached", { offset: `${cached >= 0 ? "+" : ""}${cached.toFixed(1)}` })
-          );
-          return;
+      const list = vid.textTracks;
+      const syncer = new LiveWebOsCueSyncer();
+      syncer.loadExternal(rawCues);
+      liveSyncerRef.current = syncer;
+
+      let immediateMatched = false;
+      const boundTracks: Array<{ tr: TextTrack; handler: () => void }> = [];
+
+      const bindTrack = (tr: TextTrack): boolean => {
+        if (tr.kind === "metadata" || tr.kind === "chapters") return false;
+        if (boundTracks.some((b) => b.tr === tr)) return true;
+
+        // If full cues are already buffered, run full-timeline correlation immediately
+        const existingCues = extractEmbeddedTrackCues(tr);
+        if (existingCues.length >= 8 && !immediateMatched && !subManualOverrideRef.current) {
+          const fullRes = computeSubtitleOffset(rawCues, existingCues, 360);
+          if (fullRes.applied) {
+            immediateMatched = true;
+            setActiveSubCues(
+              Math.abs(fullRes.scale - 1.0) > 0.005
+                ? applyScaleToCues(rawCues, fullRes.scale)
+                : rawCues
+            );
+            setSubDelaySec(fullRes.offsetSec);
+            if (cacheKey) setCachedSyncEntry(cacheKey, fullRes.offsetSec, fullRes.scale);
+            activeSubAutoSyncedRef.current = true;
+            setSubAutoSyncStatus(
+              Math.abs(fullRes.offsetSec) < 0.08 && Math.abs(fullRes.scale - 1.0) <= 0.005
+                ? t("player.synced_in_sync")
+                : t("player.synced", { offset: `${fullRes.offsetSec >= 0 ? "+" : ""}${fullRes.offsetSec.toFixed(1)}` })
+            );
+            return true;
+          }
         }
+
+        if (tr.mode === "disabled") {
+          tr.mode = "hidden";
+        }
+        const handler = () => {
+          if (
+            subManualOverrideRef.current ||
+            (targetSub && activeSubUrlRef.current !== targetSub.url) ||
+            syncer.locked
+          ) {
+            tr.removeEventListener("cuechange", handler);
+            return;
+          }
+          const active = tr.activeCues;
+          if (!active || active.length === 0) return;
+          for (let ci = 0; ci < active.length; ci++) {
+            const c = active[ci] as any;
+            const hit = syncer.onEmbeddedCue(Number(c.startTime), Number(c.endTime));
+            if (hit) {
+              if (Math.abs(hit.scale - 1.0) > 0.005) {
+                setActiveSubCues(applyScaleToCues(rawCues, hit.scale));
+              }
+              setSubDelaySec(hit.offsetSec);
+              if (cacheKey) setCachedSyncEntry(cacheKey, hit.offsetSec, hit.scale);
+              activeSubAutoSyncedRef.current = true;
+              setSubAutoSyncStatus(
+                Math.abs(hit.offsetSec) < 0.08 && Math.abs(hit.scale - 1.0) <= 0.005
+                  ? t("player.synced_in_sync")
+                  : t("player.synced", { offset: `${hit.offsetSec >= 0 ? "+" : ""}${hit.offsetSec.toFixed(1)}` })
+              );
+              if (syncer.locked) {
+                cleanupLiveSync();
+              }
+              break;
+            }
+          }
+        };
+        tr.addEventListener("cuechange", handler);
+        boundTracks.push({ tr, handler });
+        return true;
+      };
+
+      // Prioritize non-forced tracks first
+      const candidates: TextTrack[] = [];
+      for (let i = 0; i < list.length; i++) candidates.push(list[i]);
+      candidates.sort((a, b) => {
+        const aForced = /forced|signs|songs/i.test(a.label || "") ? 1 : 0;
+        const bForced = /forced|signs|songs/i.test(b.label || "") ? 1 : 0;
+        return aForced - bForced;
+      });
+      for (let i = 0; i < candidates.length; i++) {
+        bindTrack(candidates[i]);
+        if (immediateMatched) {
+          cleanupLiveSync();
+          return true;
+        }
+      }
+
+      const onAddTrack = (ev: Event) => {
+        const tr = (ev as TrackEvent).track;
+        if (tr) {
+          if (bindTrack(tr) && !immediateMatched && !subManualOverrideRef.current) {
+            setSubAutoSyncStatus(t("player.syncing"));
+          }
+          if (immediateMatched) cleanupLiveSync();
+        }
+      };
+      if (typeof list.addEventListener === "function") {
+        list.addEventListener("addtrack", onAddTrack);
+      }
+
+      liveTrackCleanupRef.current = () => {
+        if (typeof list.removeEventListener === "function") {
+          list.removeEventListener("addtrack", onAddTrack);
+        }
+        for (let i = 0; i < boundTracks.length; i++) {
+          boundTracks[i].tr.removeEventListener("cuechange", boundTracks[i].handler);
+        }
+      };
+      return boundTracks.length > 0;
+    },
+    [activeProfile, cleanupLiveSync, t]
+  );
+
+  const runAutoSyncAgainstRef = useCallback(
+    async (
+      rawCues: SubtitleCue[],
+      targetSub: AddonSubtitle | null,
+      allSubs: AddonSubtitle[],
+      sessOverride?: PlaybackSession | null
+    ): Promise<boolean> => {
+      if (!activeProfile || activeProfile.settings.autoSyncSubs === false) return false;
+      if (subManualOverrideRef.current) return false;
+      if (rawCues.length < 8) return false;
+
+      const curSess = sessOverride || sessionRef.current;
+      const effSub = targetSub || activeSubRef.current;
+      const cacheKey = buildSyncCacheKey(curSess, effSub?.url);
+      if (cacheKey) {
+        const cached = getCachedSyncEntry(cacheKey);
+        if (cached !== null) {
+          setActiveSubCues(
+            Math.abs(cached.scale - 1.0) > 0.005
+              ? applyScaleToCues(rawCues, cached.scale)
+              : rawCues
+          );
+          setSubDelaySec(cached.offsetSec);
+          activeSubAutoSyncedRef.current = true;
+          setSubAutoSyncStatus(
+            Math.abs(cached.offsetSec) < 0.08 && Math.abs(cached.scale - 1.0) <= 0.005
+              ? t("player.synced_in_sync")
+              : t("player.synced_cached", { offset: `${cached.offsetSec >= 0 ? "+" : ""}${cached.offsetSec.toFixed(1)}` })
+          );
+          return true;
+        }
+      }
+
+      // If target subtitle itself is an exact hash match, avoid shifting against weaker refs
+      if (effSub?.matchType?.toLowerCase() === "h") {
+        const hasLive = attachEmbeddedCueSync(rawCues, effSub, cacheKey);
+        if (!activeSubAutoSyncedRef.current) {
+          setSubAutoSyncStatus(hasLive ? t("player.syncing") : t("player.synced_hash"));
+        }
+        return true;
       }
 
       const curRelease = curSess?.streams[curSess.currentIdx]?.release || "";
@@ -688,8 +860,10 @@ export const App: React.FC = () => {
         if (refSub && (!effSub || refSub.url !== effSub.url)) {
           const { url: refRaw, sencHint: refHint } = rawSubtitleUrl(refSub.url);
           const refRes = refRaw !== refSub.url
-            ? await nativeFetchBytes(refRaw, { timeoutMs: 8000 }).catch(() => nativeFetchBytes(refSub.url, { timeoutMs: 8000 }))
-            : await nativeFetchBytes(refSub.url, { timeoutMs: 8000 });
+            ? await nativeFetchBytes(refRaw, { timeoutMs: 8000, unpackSubtitle: true }).catch(() =>
+                nativeFetchBytes(refSub.url, { timeoutMs: 8000, unpackSubtitle: true })
+              )
+            : await nativeFetchBytes(refSub.url, { timeoutMs: 8000, unpackSubtitle: true });
           if (refRes.status >= 200 && refRes.status < 300) {
             refCues = parseSubtitleText(decodeSubtitleBytes(refRes.bytes, refSub.lang, refHint));
           }
@@ -704,41 +878,71 @@ export const App: React.FC = () => {
             }
           }
         }
-        if (refCues.length < 8 || subManualOverrideRef.current) {
-          setSubAutoSyncStatus("");
-          return;
-        }
-        const res = computeSubtitleOffset(targetCues, refCues, 360);
-        if (res.applied && !subManualOverrideRef.current) {
-          if (Math.abs(res.scale - 1.0) > 0.005) {
-            setActiveSubCues(applyScaleToCues(targetCues, res.scale));
+        if (subManualOverrideRef.current) return false;
+        if (refCues.length >= 8) {
+          const res = computeSubtitleOffset(rawCues, refCues, 360);
+          if (res.applied && !subManualOverrideRef.current) {
+            cleanupLiveSync();
+            setActiveSubCues(
+              Math.abs(res.scale - 1.0) > 0.005
+                ? applyScaleToCues(rawCues, res.scale)
+                : rawCues
+            );
+            setSubDelaySec(res.offsetSec);
+            if (cacheKey) setCachedSyncEntry(cacheKey, res.offsetSec, res.scale);
+            activeSubAutoSyncedRef.current = true;
+            setSubAutoSyncStatus(
+              t("player.synced", { offset: `${res.offsetSec >= 0 ? "+" : ""}${res.offsetSec.toFixed(1)}` })
+            );
+            return true;
           }
-          setSubDelaySec(res.offsetSec);
-          if (cacheKey) setCachedSyncEntry(cacheKey, res.offsetSec, res.scale);
-          setSubAutoSyncStatus(
-            t("player.synced", { offset: `${res.offsetSec >= 0 ? "+" : ""}${res.offsetSec.toFixed(1)}` })
-          );
-        } else {
-          setSubAutoSyncStatus("");
+          // Reference matched strongly at ~0s delay
+          if (res.confidence >= 0.48 && !subManualOverrideRef.current) {
+            cleanupLiveSync();
+            setActiveSubCues(rawCues);
+            setSubDelaySec(0);
+            if (cacheKey) setCachedSyncEntry(cacheKey, 0, 1.0);
+            activeSubAutoSyncedRef.current = true;
+            setSubAutoSyncStatus(t("player.synced_in_sync"));
+            return true;
+          }
         }
+        // Fall back to live embedded track cuechange listener (plus addtrack listener)
+        const attached = attachEmbeddedCueSync(rawCues, effSub, cacheKey);
+        if (!activeSubAutoSyncedRef.current) {
+          setSubAutoSyncStatus(attached ? t("player.syncing") : t("player.sync_no_ref"));
+        }
+        return attached;
       } catch {
-        setSubAutoSyncStatus("");
+        const attached = attachEmbeddedCueSync(rawCues, effSub, cacheKey);
+        if (!activeSubAutoSyncedRef.current) {
+          setSubAutoSyncStatus(attached ? t("player.syncing") : t("player.sync_no_ref"));
+        }
+        return attached;
       }
     },
-    [activeProfile, t]
+    [activeProfile, attachEmbeddedCueSync, buildSyncCacheKey, cleanupLiveSync, t]
   );
 
   const loadAddonSubtitle = useCallback(
-    async (sub: AddonSubtitle, allSubs?: AddonSubtitle[], persistLang = true) => {
+    async (
+      sub: AddonSubtitle,
+      allSubs?: AddonSubtitle[],
+      persistLang = true,
+      sessOverride?: PlaybackSession | null
+    ) => {
       try {
+        cleanupLiveSync();
         setSubAutoSyncStatus(t("player.loading_sub"));
         const pool = allSubs || addonSubtitles;
-        const curSess = sessionRef.current;
-        const cacheKey = curSess ? `${curSess.videoId}:${sub.url}` : "";
+        const curSess = sessOverride || sessionRef.current;
+        const cacheKey = buildSyncCacheKey(curSess, sub.url);
         const cached = cacheKey ? getCachedSyncEntry(cacheKey) : null;
+        const isHashTarget = sub.matchType?.toLowerCase() === "h";
         const shouldPreSync =
           activeProfile?.settings.autoSyncSubs !== false &&
           cached === null &&
+          !isHashTarget &&
           !activeSubAutoSyncedRef.current &&
           pool.length > 0;
         const refSub = shouldPreSync
@@ -750,17 +954,25 @@ export const App: React.FC = () => {
 
         const { url: rawUrl, sencHint } = rawSubtitleUrl(sub.url);
         const fetchTarget = rawUrl !== sub.url
-          ? nativeFetchBytes(rawUrl, { timeoutMs: 8000 }).catch(() => nativeFetchBytes(sub.url, { timeoutMs: 8000 }))
-          : nativeFetchBytes(sub.url, { timeoutMs: 8000 });
+          ? nativeFetchBytes(rawUrl, { timeoutMs: 8000, unpackSubtitle: true }).catch(() =>
+              nativeFetchBytes(sub.url, { timeoutMs: 8000, unpackSubtitle: true })
+            )
+          : nativeFetchBytes(sub.url, { timeoutMs: 8000, unpackSubtitle: true });
         const fetchRef =
           refSub && refSub.url !== sub.url
             ? (() => {
                 const { url: refRaw, sencHint: refHint } = rawSubtitleUrl(refSub.url);
                 const p = refRaw !== refSub.url
-                  ? nativeFetchBytes(refRaw, { timeoutMs: 3500 }).catch(() => nativeFetchBytes(refSub.url, { timeoutMs: 3500 }))
-                  : nativeFetchBytes(refSub.url, { timeoutMs: 3500 });
+                  ? nativeFetchBytes(refRaw, { timeoutMs: 4000, unpackSubtitle: true }).catch(() =>
+                      nativeFetchBytes(refSub.url, { timeoutMs: 4000, unpackSubtitle: true })
+                    )
+                  : nativeFetchBytes(refSub.url, { timeoutMs: 4000, unpackSubtitle: true });
                 return p
-                  .then((r) => (r.status >= 200 && r.status < 300 ? parseSubtitleText(decodeSubtitleBytes(r.bytes, refSub.lang, refHint)) : []))
+                  .then((r) =>
+                    r.status >= 200 && r.status < 300
+                      ? parseSubtitleText(decodeSubtitleBytes(r.bytes, refSub.lang, refHint))
+                      : []
+                  )
                   .catch(() => [] as SubtitleCue[]);
               })()
             : Promise.resolve([] as SubtitleCue[]);
@@ -772,54 +984,50 @@ export const App: React.FC = () => {
           return;
         }
         const text = decodeSubtitleBytes(res.bytes, sub.lang, sencHint);
-        const cues = parseSubtitleText(text);
-        if (cues.length === 0) {
+        const rawCues = parseSubtitleText(text);
+        if (rawCues.length === 0) {
           showToast(t("player.sub_empty"));
           setSubAutoSyncStatus("");
           return;
         }
 
-        // Keep best embedded track hidden (not disabled) so live cue-change sync can inspect it
-        const vid = videoRef.current;
-        let anchorTrack: TextTrack | null = null;
-        if (vid && vid.textTracks) {
-          for (let i = 0; i < vid.textTracks.length; i++) {
-            const tr = vid.textTracks[i];
-            if (!anchorTrack && (tr.kind === "subtitles" || tr.kind === "captions")) {
-              anchorTrack = tr;
-              tr.mode = "hidden";
-            } else {
-              tr.mode = "disabled";
-            }
-          }
-        }
         subManualOverrideRef.current = false;
         activeSubUrlRef.current = sub.url;
         activeSubRef.current = sub;
-        let finalCues = cues;
+        activeSubRawCuesRef.current = rawCues;
+
+        let finalCues = rawCues;
         let preSynced = false;
 
         if (cached !== null) {
           if (Math.abs(cached.scale - 1.0) > 0.005) {
-            finalCues = applyScaleToCues(cues, cached.scale);
+            finalCues = applyScaleToCues(rawCues, cached.scale);
           }
           setSubDelaySec(cached.offsetSec);
           setSubAutoSyncStatus(
-            t("player.synced_cached", { offset: `${cached.offsetSec >= 0 ? "+" : ""}${cached.offsetSec.toFixed(1)}` })
+            Math.abs(cached.offsetSec) < 0.08 && Math.abs(cached.scale - 1.0) <= 0.005
+              ? t("player.synced_in_sync")
+              : t("player.synced_cached", { offset: `${cached.offsetSec >= 0 ? "+" : ""}${cached.offsetSec.toFixed(1)}` })
           );
           preSynced = true;
           activeSubAutoSyncedRef.current = true;
         } else if (prefetchedRefCues.length >= 8 && activeProfile?.settings.autoSyncSubs !== false) {
-          const syncRes = computeSubtitleOffset(cues, prefetchedRefCues, 360);
+          const syncRes = computeSubtitleOffset(rawCues, prefetchedRefCues, 360);
           if (syncRes.applied) {
             if (Math.abs(syncRes.scale - 1.0) > 0.005) {
-              finalCues = applyScaleToCues(cues, syncRes.scale);
+              finalCues = applyScaleToCues(rawCues, syncRes.scale);
             }
             setSubDelaySec(syncRes.offsetSec);
             if (cacheKey) setCachedSyncEntry(cacheKey, syncRes.offsetSec, syncRes.scale);
             setSubAutoSyncStatus(
               t("player.synced", { offset: `${syncRes.offsetSec >= 0 ? "+" : ""}${syncRes.offsetSec.toFixed(1)}` })
             );
+            preSynced = true;
+            activeSubAutoSyncedRef.current = true;
+          } else if (syncRes.confidence >= 0.48) {
+            setSubDelaySec(0);
+            if (cacheKey) setCachedSyncEntry(cacheKey, 0, 1.0);
+            setSubAutoSyncStatus(t("player.synced_in_sync"));
             preSynced = true;
             activeSubAutoSyncedRef.current = true;
           }
@@ -831,42 +1039,22 @@ export const App: React.FC = () => {
         if (!preSynced) setSubDelaySec(0);
         refreshEmbeddedTracks();
 
-        if (persistLang && activeProfile && sessionRef.current) {
-          setTitleSubLang(activeProfile.id, sessionRef.current.item.id, sub.lang);
+        if (persistLang && activeProfile && curSess) {
+          setTitleSubLang(activeProfile.id, curSess.item.id, sub.lang);
         }
 
-        if (!preSynced && anchorTrack && activeProfile?.settings.autoSyncSubs !== false) {
-          const liveSyncer = new LiveWebOsCueSyncer();
-          liveSyncer.loadExternal(finalCues);
-          setSubAutoSyncStatus(t("player.syncing"));
-          const onCueChange = () => {
-            if (subManualOverrideRef.current || activeSubUrlRef.current !== sub.url || liveSyncer.locked) {
-              anchorTrack?.removeEventListener("cuechange", onCueChange);
-              return;
+        if (!preSynced && activeProfile?.settings.autoSyncSubs !== false) {
+          if (isHashTarget) {
+            const hasLive = attachEmbeddedCueSync(rawCues, sub, cacheKey);
+            if (!activeSubAutoSyncedRef.current) {
+              setSubAutoSyncStatus(hasLive ? t("player.syncing") : t("player.synced_hash"));
             }
-            const active = anchorTrack?.activeCues;
-            if (!active || active.length === 0) return;
-            for (let ci = 0; ci < active.length; ci++) {
-              const c = active[ci] as any;
-              const hit = liveSyncer.onEmbeddedCue(Number(c.startTime), Number(c.endTime));
-              if (hit) {
-                setSubDelaySec(hit.offsetSec);
-                if (cacheKey) setCachedSyncOffset(cacheKey, hit.offsetSec);
-                setSubAutoSyncStatus(
-                  t("player.synced", { offset: `${hit.offsetSec >= 0 ? "+" : ""}${hit.offsetSec.toFixed(1)}` })
-                );
-                if (liveSyncer.locked) {
-                  anchorTrack?.removeEventListener("cuechange", onCueChange);
-                  if (anchorTrack) anchorTrack.mode = "disabled";
-                }
-                break;
-              }
+          } else {
+            const attached = attachEmbeddedCueSync(rawCues, sub, cacheKey);
+            if (!activeSubAutoSyncedRef.current) {
+              setSubAutoSyncStatus(attached ? t("player.syncing") : t("player.sync_no_ref"));
             }
-          };
-          anchorTrack.addEventListener("cuechange", onCueChange);
-        } else if (!preSynced && !activeSubAutoSyncedRef.current && pool.length > 0) {
-          activeSubAutoSyncedRef.current = true;
-          void runAutoSyncAgainstRef(finalCues, sub, pool);
+          }
         } else if (!preSynced) {
           setSubAutoSyncStatus("");
         }
@@ -875,7 +1063,78 @@ export const App: React.FC = () => {
         setSubAutoSyncStatus("");
       }
     },
-    [activeProfile, addonSubtitles, refreshEmbeddedTracks, runAutoSyncAgainstRef, showToast, t]
+    [activeProfile, addonSubtitles, attachEmbeddedCueSync, buildSyncCacheKey, cleanupLiveSync, refreshEmbeddedTracks, showToast, t]
+  );
+
+  const fetchSubtitlesForSession = useCallback(
+    async (sess: PlaybackSession, preferredLangOverride?: string | null) => {
+      if (!activeProfile) return;
+      const gen = ++streamSubGenRef.current;
+      const stream = sess.streams[sess.currentIdx];
+      setAddonSubsLoading(true);
+      try {
+        const reqHeaders: Record<string, string> | undefined =
+          stream?.raw?.behaviorHints?.proxyHeaders?.request;
+        const osHash = stream?.url
+          ? await Promise.race([
+              computeOpenSubtitlesHash(stream.url, { headers: reqHeaders, timeoutMs: 2500 }).catch(() => null),
+              new Promise<null>((res) => window.setTimeout(() => res(null), 2600)),
+            ])
+          : null;
+        if (gen !== streamSubGenRef.current) return;
+
+        if (osHash && sessionRef.current?.videoId === sess.videoId && sessionRef.current?.currentIdx === sess.currentIdx) {
+          const withHash: PlaybackSession = {
+            ...sessionRef.current,
+            videoHash: osHash.hash,
+            videoSize: osHash.size,
+            streamCorsAllowed: osHash.corsAllowed,
+          };
+          sessionRef.current = withHash;
+          setSession(withHash);
+          sess = withHash;
+        }
+
+        const preferredCsv = activeProfile.settings.subLangs;
+        const remembered = preferredLangOverride ?? getTitleSubLang(activeProfile.id, sess.item.id);
+        const preferredCodes =
+          remembered && remembered !== "off"
+            ? [remembered, ...parseLangPrefs(preferredCsv)].join(",")
+            : preferredCsv;
+
+        const subs = await fetchSubtitles(addons, sess.item.type, sess.videoId, {
+          preferredLangs: preferredCodes,
+          filename: stream?.raw?.behaviorHints?.filename || stream?.release,
+          videoHash: osHash?.hash,
+          videoSize: osHash?.size,
+          inlineSubtitles: stream?.raw?.subtitles,
+        });
+        if (gen !== streamSubGenRef.current) return;
+
+        setAddonSubsLoading(false);
+        setAddonSubtitles(subs);
+        if (remembered === "off" || subs.length === 0) return;
+
+        const groups = groupSubtitlesByLanguage(subs, preferredCodes);
+        const autoGroup = pickAutoSubtitleGroup({
+          langGroups: groups,
+          preferredLangs: preferredCodes,
+          rememberedSubLang: remembered || undefined,
+        });
+        if (autoGroup) {
+          const ranked = rankSubtitleCandidates(autoGroup.candidates, {
+            releaseText: stream?.release || "",
+            videoId: sess.videoId,
+          });
+          if (ranked[0]) {
+            void loadAddonSubtitle(ranked[0], subs, false, sess);
+          }
+        }
+      } catch {
+        if (gen === streamSubGenRef.current) setAddonSubsLoading(false);
+      }
+    },
+    [activeProfile, addons, loadAddonSubtitle]
   );
 
   const startPlayback = useCallback(
@@ -941,6 +1200,8 @@ export const App: React.FC = () => {
       startSeekAppliedRef.current = false;
       bufferTimestampsRef.current = [];
       activeSubAutoSyncedRef.current = false;
+      activeSubRawCuesRef.current = [];
+      cleanupLiveSync();
 
       // Load IntroDB markers & next episode in parallel
       const parsed = parseVideoId(videoId);
@@ -972,45 +1233,10 @@ export const App: React.FC = () => {
           .catch(() => {});
       }
 
-      // Fetch subtitles across installed addons + OpenSubtitles v3 fallback
-      setAddonSubsLoading(true);
-      const preferredCsv = activeProfile.settings.subLangs;
-      const remembered = getTitleSubLang(activeProfile.id, item.id);
-      const preferredCodes = remembered && remembered !== "off"
-        ? [remembered, ...parseLangPrefs(preferredCsv)].join(",")
-        : preferredCsv;
-
-      fetchSubtitles(addons, item.type, videoId, {
-        preferredLangs: preferredCodes,
-        filename: streams[startIdx]?.raw?.behaviorHints?.filename,
-      })
-        .then((subs) => {
-          setAddonSubsLoading(false);
-          setAddonSubtitles(subs);
-          if (remembered === "off") return;
-          if (subs.length === 0) return;
-
-          const groups = groupSubtitlesByLanguage(subs, preferredCodes);
-          const autoGroup = pickAutoSubtitleGroup({
-            langGroups: groups,
-            preferredLangs: preferredCodes,
-            rememberedSubLang: remembered || undefined,
-          });
-          if (autoGroup) {
-            const ranked = rankSubtitleCandidates(autoGroup.candidates, {
-              releaseText: streams[startIdx]?.release || "",
-              videoId,
-            });
-            if (ranked[0]) {
-              void loadAddonSubtitle(ranked[0], subs, false);
-            }
-          }
-        })
-        .catch(() => {
-          setAddonSubsLoading(false);
-        });
+      // Compute OpenSubtitles hash + fetch subtitles across installed addons + OpenSubtitles v3 fallback
+      void fetchSubtitlesForSession(sess);
     },
-    [activeProfile, addons, loadAddonSubtitle, showToast]
+    [activeProfile, addons, cleanupLiveSync, fetchSubtitlesForSession, showToast, t]
   );
 
   const handlePlayNextEpisode = useCallback(async () => {
@@ -1049,6 +1275,11 @@ export const App: React.FC = () => {
       if (!sess || idx < 0 || idx >= sess.streams.length) return;
       const curT = videoRef.current?.currentTime || timePos;
       const resumeAt = curT > 2 ? curT : sess.startSecs;
+      const prevSubLang = activeSubLang;
+      cleanupLiveSync();
+      activeSubAutoSyncedRef.current = false;
+      setSubDelaySec(0);
+      setSubAutoSyncStatus("");
       teardownVideoElement(videoRef.current);
       hasRenderedVideoRef.current = false;
       const nextSess: PlaybackSession = {
@@ -1056,6 +1287,9 @@ export const App: React.FC = () => {
         currentIdx: idx,
         attempts: sess.attempts + 1,
         startSecs: resumeAt,
+        videoHash: undefined,
+        videoSize: undefined,
+        streamCorsAllowed: undefined,
       };
       setSession(nextSess);
       sessionRef.current = nextSess;
@@ -1067,8 +1301,9 @@ export const App: React.FC = () => {
         setFailoverBanner(reason);
         window.setTimeout(() => setFailoverBanner(null), 4000);
       }
+      void fetchSubtitlesForSession(nextSess, prevSubLang);
     },
-    [teardownVideoElement, timePos]
+    [activeSubLang, cleanupLiveSync, fetchSubtitlesForSession, teardownVideoElement, timePos]
   );
 
   const triggerFailover = useCallback(
@@ -1130,6 +1365,15 @@ export const App: React.FC = () => {
         startSeekAppliedRef.current = true;
       }
       refreshEmbeddedTracks();
+      if (
+        activeSubRawCuesRef.current.length >= 5 &&
+        activeSubRef.current &&
+        !activeSubAutoSyncedRef.current &&
+        !subManualOverrideRef.current
+      ) {
+        const ck = buildSyncCacheKey(sessionRef.current, activeSubRef.current.url);
+        attachEmbeddedCueSync(activeSubRawCuesRef.current, activeSubRef.current, ck);
+      }
       // Auto-select smart audio track on multi-track streams
       const vAny = vid as any;
       if (activeProfile && vAny.audioTracks && vAny.audioTracks.length > 1) {
@@ -1375,7 +1619,21 @@ export const App: React.FC = () => {
       }
     }, FAILOVER_STALL_MS);
 
+    const onLoadedData = () => {
+      refreshEmbeddedTracks();
+      if (
+        activeSubRawCuesRef.current.length >= 5 &&
+        activeSubRef.current &&
+        !activeSubAutoSyncedRef.current &&
+        !subManualOverrideRef.current
+      ) {
+        const ck = buildSyncCacheKey(sessionRef.current, activeSubRef.current.url);
+        attachEmbeddedCueSync(activeSubRawCuesRef.current, activeSubRef.current, ck);
+      }
+    };
+
     vid.addEventListener("loadedmetadata", onLoadedMetadata);
+    vid.addEventListener("loadeddata", onLoadedData);
     vid.addEventListener("canplay", onCanPlay);
     vid.addEventListener("play", onPlay);
     vid.addEventListener("playing", onPlaying);
@@ -1391,6 +1649,7 @@ export const App: React.FC = () => {
         noVideoTimerRef.current = undefined;
       }
       vid.removeEventListener("loadedmetadata", onLoadedMetadata);
+      vid.removeEventListener("loadeddata", onLoadedData);
       vid.removeEventListener("canplay", onCanPlay);
       vid.removeEventListener("play", onPlay);
       vid.removeEventListener("playing", onPlaying);
@@ -1408,11 +1667,14 @@ export const App: React.FC = () => {
     if (sess && vid && vid.currentTime > 5 && Number.isFinite(vid.duration) && vid.duration > 0) {
       void persistProgress(sess, vid.currentTime, vid.duration, false);
     }
+    streamSubGenRef.current++;
+    cleanupLiveSync();
+    activeSubRawCuesRef.current = [];
     teardownVideoElement(vid);
     hasRenderedVideoRef.current = false;
     setSession(null);
     sessionRef.current = null;
-  }, [persistProgress, teardownVideoElement]);
+  }, [cleanupLiveSync, persistProgress, teardownVideoElement]);
 
   const openPlayOrSources = useCallback(
     async (item: MetaPreview, videoId: string, forceSources = false, label?: string, startSecs = 0) => {
@@ -1877,6 +2139,7 @@ export const App: React.FC = () => {
             const vid = videoRef.current;
             if (!vid) return;
             resetSkipPromptOnSeek(skipPromptStateRef.current);
+            liveSyncerRef.current?.onSeek();
             vid.currentTime = Math.max(0, sec);
             setTimePos(vid.currentTime);
           }}
@@ -1932,6 +2195,8 @@ export const App: React.FC = () => {
           }}
           onSelectEmbeddedSub={(idx) => {
             const vid = videoRef.current;
+            cleanupLiveSync();
+            activeSubRawCuesRef.current = [];
             setActiveSubCues([]);
             setActiveSubLabel(undefined);
             setSubAutoSyncStatus("");
@@ -1949,9 +2214,13 @@ export const App: React.FC = () => {
           }}
           onSelectAddonSubtitle={(sub) => {
             activeSubAutoSyncedRef.current = false;
+      activeSubRawCuesRef.current = [];
+      cleanupLiveSync();
             void loadAddonSubtitle(sub, addonSubtitles, true);
           }}
           onSelectSubOff={() => {
+            cleanupLiveSync();
+            activeSubRawCuesRef.current = [];
             const vid = videoRef.current;
             if (vid && vid.textTracks) {
               for (let i = 0; i < vid.textTracks.length; i++) {
@@ -1976,31 +2245,42 @@ export const App: React.FC = () => {
           onSubDelaySet={(exact) => {
             const clamped = Math.max(-360, Math.min(360, Math.round(exact * 100) / 100));
             subManualOverrideRef.current = true;
+            cleanupLiveSync();
             setSubDelaySec(clamped);
             const curSess = sessionRef.current;
-            if (clamped === 0 && curSess && activeSubUrlRef.current) {
-              clearCachedSyncOffset(`${curSess.videoId}:${activeSubUrlRef.current}`);
+            const ck = buildSyncCacheKey(curSess, activeSubUrlRef.current);
+            if (clamped === 0 && ck) {
+              clearCachedSyncOffset(ck);
             }
             setSubAutoSyncStatus(t("player.delay_manual", { offset: `${clamped >= 0 ? "+" : ""}${clamped.toFixed(2)}` }));
           }}
           onSubDelayReset={() => {
             subManualOverrideRef.current = true;
+            cleanupLiveSync();
             const curSess = sessionRef.current;
-            if (curSess && activeSubUrlRef.current) {
-              clearCachedSyncOffset(`${curSess.videoId}:${activeSubUrlRef.current}`);
+            const ck = buildSyncCacheKey(curSess, activeSubUrlRef.current);
+            if (ck) {
+              clearCachedSyncOffset(ck);
             }
             setSubDelaySec(0);
             setSubAutoSyncStatus(t("player.delay_reset_done"));
           }}
           onAutoSyncNow={() => {
             subManualOverrideRef.current = false;
+            activeSubAutoSyncedRef.current = false;
+            cleanupLiveSync();
             const curSess = sessionRef.current;
-            if (curSess && activeSubUrlRef.current) {
-              clearCachedSyncOffset(`${curSess.videoId}:${activeSubUrlRef.current}`);
+            const ck = buildSyncCacheKey(curSess, activeSubUrlRef.current);
+            if (ck) {
+              clearCachedSyncOffset(ck);
             }
             setSubDelaySec(0);
-            if (activeSubCues.length > 0) {
-              void runAutoSyncAgainstRef(activeSubCues, activeSubRef.current, addonSubtitles);
+            const rawCues = activeSubRawCuesRef.current.length > 0 ? activeSubRawCuesRef.current : activeSubCues;
+            if (rawCues.length > 0) {
+              setActiveSubCues(rawCues);
+              void runAutoSyncAgainstRef(rawCues, activeSubRef.current, addonSubtitles, curSess);
+            } else {
+              setSubAutoSyncStatus(t("player.sync_no_ref"));
             }
           }}
           onSubPosChange={(pos) => handleUpdateSettings({ subPos: pos })}
