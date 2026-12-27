@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_RPDB_KEY, DEFAULT_TMDB_KEY, resolvePosterWithRatings } from "./metadata";
 import { pickBestAudioTrackIndex } from "./audioSelector";
 import { callLunaFetch, isWebOS } from "./http";
-import { sha256HexFallback } from "./profiles";
+import { defaultSettings, normalizeUiScale, sha256HexFallback, UI_SCALE_OPTIONS } from "./profiles";
 import {
   evaluateWebosCodecSafety,
   FAILOVER_MAX_TRIES,
@@ -831,5 +831,20 @@ describe("Universal RPDB Poster Ratings", () => {
     );
     expect(clean.src).toBe("https://images.metahub.space/poster/medium/tt33764258/img");
     expect(clean.fallback).toBe("https://api.ratingposterdb.com/t0-free-rpdb/imdb/poster-default/tt33764258.jpg");
+  });
+});
+
+describe("UI Scale", () => {
+  it("exposes Windows-10-style scale steps with 100% default", () => {
+    expect(UI_SCALE_OPTIONS).toEqual([75, 85, 100, 125, 150, 175, 200, 225]);
+    expect(defaultSettings().uiScale).toBe(100);
+  });
+
+  it("normalizes and clamps invalid UI scale values", () => {
+    expect(normalizeUiScale(undefined)).toBe(100);
+    expect(normalizeUiScale(NaN)).toBe(100);
+    expect(normalizeUiScale(40)).toBe(75);
+    expect(normalizeUiScale(124.6)).toBe(125);
+    expect(normalizeUiScale(300)).toBe(225);
   });
 });

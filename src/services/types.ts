@@ -13,6 +13,7 @@ export interface ProfileSettings {
   webosCodecSafe: boolean;
   autoSyncSubs?: boolean;
   oledMode: boolean;
+  uiScale?: number;
   autoHideNav: boolean;
   ratingsDisplay: RatingsDisplay;
   posterRatings?: boolean;

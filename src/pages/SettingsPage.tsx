@@ -6,7 +6,7 @@ import { TvSelect } from "../components/TvSelect";
 import { isWebOS } from "../services/http";
 import { useI18n } from "../services/i18n";
 import { verifyMdblistApiKey, verifyRpdbApiKey, verifyTmdbApiKey } from "../services/metadata";
-import { deleteProfile } from "../services/profiles";
+import { deleteProfile, normalizeUiScale, UI_SCALE_OPTIONS } from "../services/profiles";
 import { checkForUpdate, CURRENT_VERSION, type UpdateCheckResult } from "../services/updater";
 import type {
   AutoSkipMode,
@@ -502,6 +502,24 @@ export const SettingsPage: React.FC<Props> = ({
             <MetadataLanguageDropdown
               value={s.metadataLanguage}
               onChange={(tag) => onUpdateSettings({ metadataLanguage: tag })}
+            />
+          </div>
+
+          <div className="setting-row">
+            <div>
+              <div className="setting-title">{t("settings.ui_scale_title")}</div>
+              <div className="setting-desc">
+                {t("settings.ui_scale_desc")}
+              </div>
+            </div>
+            <TvSelect
+              value={String(normalizeUiScale(s.uiScale))}
+              ariaLabel={t("settings.ui_scale_title")}
+              options={UI_SCALE_OPTIONS.map((pct) => ({
+                value: String(pct),
+                label: pct === 100 ? t("settings.ui_scale_recommended") : `${pct}%`,
+              }))}
+              onChange={(val) => onUpdateSettings({ uiScale: normalizeUiScale(Number(val)) })}
             />
           </div>
 

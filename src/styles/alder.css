@@ -2096,3 +2096,98 @@ select:focus,
   font-size: 17px;
   min-width: 46px;
 }
+
+/* ============================================================================
+   User-Configurable UI Scale (Windows-10-style 75%–225%, Chromium 79 safe)
+   <video> inside .player-root stays at zoom: 1 (pixel-exact 1920x1080).
+   ============================================================================ */
+.app-shell,
+.profile-picker {
+  zoom: var(--ui-scale, 1);
+}
+.toast-banner {
+  zoom: var(--ui-hud-scale, 1);
+}
+.player-root,
+.player-video {
+  zoom: 1;
+}
+.player-hud-top,
+.player-hud-bottom,
+.player-drawer,
+.skip-pill-wrap,
+.next-ep-card-wrap,
+.volume-hud,
+.player-center-status,
+.player-top-toast {
+  zoom: var(--ui-hud-scale, 1);
+}
+.setting-row {
+  flex-wrap: wrap;
+}
+.tv-select-wrap {
+  min-width: 240px;
+  max-width: 100%;
+}
+.tv-select-menu {
+  min-width: 260px;
+  max-width: calc(92vw * var(--ui-inv-scale, 1));
+  max-height: calc(56vh * var(--ui-inv-scale, 1));
+}
+.modal-card {
+  max-width: calc(94vw * var(--ui-inv-scale, 1));
+  max-height: calc(85vh * var(--ui-inv-scale, 1));
+}
+.top-bar {
+  padding: 0 36px;
+}
+.top-bar-tabs {
+  overflow-x: auto;
+  overflow-y: hidden;
+  min-width: 0;
+  flex: 1 1 auto;
+  scrollbar-width: none;
+}
+.top-bar-tabs::-webkit-scrollbar {
+  display: none;
+}
+.top-bar-tab {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.top-bar-actions {
+  flex-shrink: 0;
+}
+html[data-ui-scale="175"] .top-bar,
+html[data-ui-scale="200"] .top-bar,
+html[data-ui-scale="225"] .top-bar {
+  padding: 0 18px;
+}
+html[data-ui-scale="175"] .top-bar-brand,
+html[data-ui-scale="200"] .top-bar-brand,
+html[data-ui-scale="225"] .top-bar-brand {
+  margin-right: 16px;
+  font-size: 28px;
+}
+html[data-ui-scale="175"] .top-bar-tab,
+html[data-ui-scale="200"] .top-bar-tab,
+html[data-ui-scale="225"] .top-bar-tab {
+  font-size: 16px;
+  padding: 8px 12px;
+  margin-right: 4px;
+}
+html[data-ui-scale="175"] .top-bar-clock,
+html[data-ui-scale="200"] .top-bar-clock,
+html[data-ui-scale="225"] .top-bar-clock {
+  display: none;
+}
+html[data-ui-scale="200"] .setting-row > * + *,
+html[data-ui-scale="225"] .setting-row > * + * {
+  margin-left: 0;
+  margin-top: 10px;
+}
+html[data-ui-scale="175"] .page-pad,
+html[data-ui-scale="200"] .page-pad,
+html[data-ui-scale="225"] .page-pad {
+  padding: 102px 24px 64px;
+}

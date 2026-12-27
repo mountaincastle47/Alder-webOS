@@ -21,6 +21,7 @@ import {
   getTitleSubLang,
   getWatchedVideoIds,
   loadProfiles,
+  normalizeUiScale,
   setActiveProfileId,
   setTitleAudioLang,
   setTitleSubLang,
@@ -244,6 +245,17 @@ export const App: React.FC = () => {
   useEffect(() => {
     document.body.classList.toggle("oled-mode", Boolean(activeProfile?.settings.oledMode));
   }, [activeProfile?.settings.oledMode]);
+
+  useEffect(() => {
+    const pct = normalizeUiScale(activeProfile?.settings.uiScale);
+    const scale = pct / 100;
+    const hudScale = Math.min(scale, 1.5);
+    const root = document.documentElement;
+    root.style.setProperty("--ui-scale", String(scale));
+    root.style.setProperty("--ui-hud-scale", String(hudScale));
+    root.style.setProperty("--ui-inv-scale", String(1 / scale));
+    root.setAttribute("data-ui-scale", String(pct));
+  }, [activeProfile?.settings.uiScale]);
 
   useEffect(() => {
     setSearchState({ query: "", results: [], typeFilter: "all" });
@@ -1784,6 +1796,7 @@ export const App: React.FC = () => {
     .filter((r) => r.items.length > 0);
 
   return (
+    <>
     <div className="app-shell">
       {/* Unmount TopBar & 100+ posters while fullscreen video plays for max CineBeam Q FPS */}
       {!session && (
@@ -2086,6 +2099,7 @@ export const App: React.FC = () => {
           }}
         />
       )}
+    </div>
 
       {session && activeStream && activeStream.url && (
         <PlayerOverlay
@@ -2307,6 +2321,6 @@ export const App: React.FC = () => {
       )}
 
       {toast && <div className="toast-banner">{toast}</div>}
-    </div>
+    </>
   );
 };
