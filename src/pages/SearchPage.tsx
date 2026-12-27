@@ -160,6 +160,7 @@ export const SearchPage: React.FC<Props> = ({
           ).map((f) => (
             <button
               key={f.id}
+              type="button"
               className={`tab-btn ${state.typeFilter === f.id ? "active" : ""}`}
               onClick={() => onChangeState({ ...state, typeFilter: f.id })}
             >

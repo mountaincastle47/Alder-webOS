@@ -95,14 +95,41 @@ export const SettingsPage: React.FC<Props> = ({
     <div className="page-pad">
       <h1 className="page-heading">{t("settings.title")}</h1>
 
-      <div className="settings-tabs">
-        <button className={`tab-btn ${tab === "playback" ? "active" : ""}`} onClick={() => setTab("playback")}>
+      <div className="settings-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "playback"}
+          data-tab="playback"
+          data-autofocus={tab === "playback" ? "true" : undefined}
+          className={`tab-btn ${tab === "playback" ? "active" : ""}`}
+          onClick={() => setTab("playback")}
+          onFocus={() => setTab("playback")}
+        >
           {t("settings.tab_playback")}
         </button>
-        <button className={`tab-btn ${tab === "appearance" ? "active" : ""}`} onClick={() => setTab("appearance")}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "appearance"}
+          data-tab="appearance"
+          data-autofocus={tab === "appearance" ? "true" : undefined}
+          className={`tab-btn ${tab === "appearance" ? "active" : ""}`}
+          onClick={() => setTab("appearance")}
+          onFocus={() => setTab("appearance")}
+        >
           {t("settings.tab_appearance")}
         </button>
-        <button className={`tab-btn ${tab === "system" ? "active" : ""}`} onClick={() => setTab("system")}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "system"}
+          data-tab="system"
+          data-autofocus={tab === "system" ? "true" : undefined}
+          className={`tab-btn ${tab === "system" ? "active" : ""}`}
+          onClick={() => setTab("system")}
+          onFocus={() => setTab("system")}
+        >
           {t("settings.tab_system")}
         </button>
       </div>

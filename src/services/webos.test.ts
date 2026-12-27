@@ -3,6 +3,7 @@ import { DEFAULT_RPDB_KEY, DEFAULT_TMDB_KEY, resolvePosterWithRatings } from "./
 import { pickBestAudioTrackIndex } from "./audioSelector";
 import { callLunaFetch, isWebOS } from "./http";
 import { defaultSettings, normalizeUiScale, sha256HexFallback, UI_SCALE_OPTIONS } from "./profiles";
+import { clearFocusMemory } from "./tvNav";
 import {
   evaluateWebosCodecSafety,
   FAILOVER_MAX_TRIES,
@@ -846,5 +847,10 @@ describe("UI Scale", () => {
     expect(normalizeUiScale(40)).toBe(75);
     expect(normalizeUiScale(124.6)).toBe(125);
     expect(normalizeUiScale(300)).toBe(225);
+  });
+
+  it("exports clearFocusMemory for deterministic screen transitions", () => {
+    expect(typeof clearFocusMemory).toBe("function");
+    expect(() => clearFocusMemory()).not.toThrow();
   });
 });

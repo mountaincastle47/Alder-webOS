@@ -88,7 +88,7 @@ import {
   SKIP_PROMPT_DURATION_MS,
   stepSkipPrompt,
 } from "./services/timelineMarkers";
-import { focusInitialInScope, installGlobalTvNav } from "./services/tvNav";
+import { clearFocusMemory, focusInitialInScope, installGlobalTvNav } from "./services/tvNav";
 import type {
   AddonSubtitle,
   MetaPreview,
@@ -264,6 +264,9 @@ export const App: React.FC = () => {
   // Auto-focus first meaningful element whenever navigating between screens
   useEffect(() => {
     if (!activeProfile || session || sourcesModal) return;
+    clearFocusMemory();
+    const main = document.querySelector(".main-content") as HTMLElement | null;
+    if (main) main.scrollTop = 0;
     const id = window.setTimeout(() => focusInitialInScope(), 60);
     return () => window.clearTimeout(id);
   }, [activeProfile?.id, tab, selectedItem?.id, Boolean(session), Boolean(sourcesModal)]);

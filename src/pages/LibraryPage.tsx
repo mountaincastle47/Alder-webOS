@@ -103,6 +103,7 @@ export const LibraryPage: React.FC<Props> = ({ items, hideRatings, posterRatings
           {(["all", "movie", "series"] as const).map((tKey) => (
             <button
               key={tKey}
+              type="button"
               className={`tab-btn ${typeFilter === tKey ? "active" : ""}`}
               onClick={() => setTypeFilter(tKey)}
             >

@@ -41,6 +41,10 @@ export function getDirectionFromEvent(e: KeyboardEvent): TvDirection | null {
   return null;
 }
 
+export function clearFocusMemory(): void {
+  lastMainFocus = null;
+}
+
 export function getActiveScopeRoot(): ParentNode {
   return (
     (document.querySelector(".tv-select-menu") as HTMLElement | null) ||
@@ -94,6 +98,17 @@ function focusElement(el: HTMLElement, inlineMode: ScrollLogicalPosition = "near
       inline: inRail ? "center" : inlineMode,
       behavior: "auto",
     });
+  }
+  const main = el.closest(".main-content") as HTMLElement | null;
+  if (main) {
+    if (el.closest(".settings-tabs") && el.closest(".page-pad") && el.offsetTop < 260) {
+      main.scrollTop = 0;
+    } else {
+      const rect = el.getBoundingClientRect();
+      if (rect.top < 116) {
+        main.scrollTop = Math.max(0, main.scrollTop - (116 - rect.top));
+      }
+    }
   }
 }
 
@@ -168,6 +183,11 @@ export function moveTvFocus(dir: TvDirection): boolean {
         }
         const main = document.querySelector(".main-content");
         if (main) {
+          const activeTabBtn = main.querySelector(".settings-tabs .tab-btn.active") as HTMLElement | null;
+          if (activeTabBtn && isElementVisible(activeTabBtn)) {
+            focusElement(activeTabBtn);
+            return true;
+          }
           const autoMain = main.querySelector('[data-autofocus="true"]') as HTMLElement | null;
           if (autoMain && isElementVisible(autoMain)) {
             focusElement(autoMain);
@@ -181,6 +201,59 @@ export function moveTvFocus(dir: TvDirection): boolean {
         }
       }
       return true;
+    }
+
+    const tabStrip = active.closest('.settings-tabs, [role="tablist"]') as HTMLElement | null;
+    if (tabStrip) {
+      if (dir === "left" || dir === "right") {
+        const stripBtns = getFocusableElements(tabStrip);
+        const idx = stripBtns.indexOf(active);
+        const nextIdx = dir === "right" ? idx + 1 : idx - 1;
+        if (nextIdx >= 0 && nextIdx < stripBtns.length) {
+          focusElement(stripBtns[nextIdx]);
+        }
+        return true;
+      }
+      const main = document.querySelector(".main-content");
+      const stripRect = tabStrip.getBoundingClientRect();
+      if (dir === "down" && main) {
+        const section = main.querySelector(".settings-section");
+        if (section) {
+          const secItems = getFocusableElements(section);
+          if (secItems.length > 0) {
+            focusElement(secItems[0]);
+            return true;
+          }
+        }
+        const below = getFocusableElements(main).filter(
+          (el) => !tabStrip.contains(el) && el.getBoundingClientRect().top > stripRect.bottom - 4
+        );
+        if (below.length > 0) {
+          focusElement(below[0]);
+          return true;
+        }
+        return true;
+      }
+      if (dir === "up") {
+        if (main) {
+          const above = getFocusableElements(main).filter(
+            (el) => !tabStrip.contains(el) && el.getBoundingClientRect().bottom < stripRect.top + 4
+          );
+          if (above.length > 0) {
+            focusElement(above[above.length - 1]);
+            return true;
+          }
+        }
+        const activeNav =
+          (topBar && (topBar.querySelector(".top-bar-icon-btn.active") as HTMLElement | null)) ||
+          (topBar && (topBar.querySelector(".top-bar-tab.active") as HTMLElement | null)) ||
+          (lastNavFocus && isElementVisible(lastNavFocus) ? lastNavFocus : null) ||
+          (topBar && (topBar.querySelector("button:not([disabled])") as HTMLElement | null));
+        if (activeNav) {
+          focusElement(activeNav);
+          return true;
+        }
+      }
     }
 
     const rail = active.closest(".rail-scroll") as HTMLElement | null;
@@ -226,6 +299,26 @@ export function moveTvFocus(dir: TvDirection): boolean {
   let bestEl: HTMLElement | null = null;
   let bestScore = Infinity;
 
+  // Deterministic Up from the first focusable row inside a settings section -> active Settings tab
+  if (scope === document && dir === "up" && inMain) {
+    const curSection = active.closest(".settings-section") as HTMLElement | null;
+    if (curSection) {
+      const secItems = getFocusableElements(curSection);
+      const hasAboveInSection = secItems.some(
+        (el) => el !== active && el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2 < curRect.top + 4
+      );
+      if (!hasAboveInSection) {
+        const activeTabBtn =
+          (document.querySelector(".main-content .settings-tabs .tab-btn.active") as HTMLElement | null) ||
+          (document.querySelector(".main-content .settings-tabs .tab-btn") as HTMLElement | null);
+        if (activeTabBtn && isElementVisible(activeTabBtn)) {
+          focusElement(activeTabBtn);
+          return true;
+        }
+      }
+    }
+  }
+
   for (let i = 0; i < pool.length; i++) {
     const el = pool[i];
     if (el === active) continue;
@@ -238,6 +331,20 @@ export function moveTvFocus(dir: TvDirection): boolean {
     }
   }
 
+  // Fallback full-pool scan when ±900px culling finds nothing
+  if (!bestEl && scope === document) {
+    for (let i = 0; i < pool.length; i++) {
+      const el = pool[i];
+      if (el === active) continue;
+      const rect = el.getBoundingClientRect();
+      const score = scoreCandidate(curRect, rect, dir);
+      if (score < bestScore) {
+        bestScore = score;
+        bestEl = el;
+      }
+    }
+  }
+
   if (bestEl) {
     focusElement(bestEl);
     return true;
@@ -245,8 +352,8 @@ export function moveTvFocus(dir: TvDirection): boolean {
 
   if (scope === document && dir === "up" && topBar && !topBar.contains(active)) {
     const activeNav =
-      (topBar.querySelector(".top-bar-tab.active") as HTMLElement | null) ||
       (topBar.querySelector(".top-bar-icon-btn.active") as HTMLElement | null) ||
+      (topBar.querySelector(".top-bar-tab.active") as HTMLElement | null) ||
       (lastNavFocus && isElementVisible(lastNavFocus) ? lastNavFocus : null) ||
       (topBar.querySelector("button:not([disabled])") as HTMLElement | null);
     if (activeNav) {
@@ -286,8 +393,14 @@ export function installGlobalTvNav(onBack?: () => boolean): () => void {
 
     if (e.defaultPrevented) return;
 
-    if (e.key === "Enter" || e.keyCode === WEBOS_KEY.ENTER) {
+    if (e.key === "Enter" || e.keyCode === WEBOS_KEY.ENTER || e.key === " " || e.keyCode === 32) {
+      if (target && target.classList && target.classList.contains("tab-btn")) {
+        target.click();
+        e.preventDefault();
+        return;
+      }
       if (
+        (e.key === "Enter" || e.keyCode === WEBOS_KEY.ENTER) &&
         target &&
         target.getAttribute &&
         target.getAttribute("data-focusable") === "true" &&

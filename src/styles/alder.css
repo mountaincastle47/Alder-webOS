@@ -288,6 +288,7 @@ body.oled-mode .top-bar {
   overflow-x: hidden;
   position: relative;
   z-index: 1;
+  scroll-padding-top: 120px;
 }
 
 /* Focus-Driven Full-Bleed Browse Stage (Alder TV House Lights) */
@@ -1029,6 +1030,8 @@ body.oled-mode .browse-backdrop-shade {
   display: flex;
   margin-bottom: 24px;
   flex-wrap: wrap;
+  position: relative;
+  z-index: 5;
 }
 .settings-tabs > * + * { margin-left: 8px; }
 .tab-btn {
@@ -1722,6 +1725,19 @@ select:focus,
   transition: transform 0.08s ease-out;
 }
 
+.tab-btn:focus {
+  outline: 3px solid var(--tungsten) !important;
+  outline-offset: 3px;
+  background: var(--glass-focused);
+  color: var(--text);
+  box-shadow: 0 0 0 5px var(--tungsten-glow) !important;
+  transform: scale(1.04);
+}
+.tab-btn.active:focus {
+  background: #ffffff;
+  color: #0E0C0A;
+}
+
 .source-row:focus {
   background: rgba(243, 217, 177, 0.16) !important;
 }
@@ -2099,28 +2115,95 @@ select:focus,
 
 /* ============================================================================
    User-Configurable UI Scale (Windows-10-style 75%–225%, Chromium 79 safe)
+   Zero `zoom` property at default 100% and literal values only (no CSS var()
+   inside `zoom`) to avoid Blink hit-testing & fixed-position bugs on webOS 6.0.
    <video> inside .player-root stays at zoom: 1 (pixel-exact 1920x1080).
    ============================================================================ */
-.app-shell,
-.profile-picker {
-  zoom: var(--ui-scale, 1);
-}
-.toast-banner {
-  zoom: var(--ui-hud-scale, 1);
-}
+html[data-ui-scale="75"] .app-shell,
+html[data-ui-scale="75"] .profile-picker { zoom: 0.75; }
+html[data-ui-scale="85"] .app-shell,
+html[data-ui-scale="85"] .profile-picker { zoom: 0.85; }
+html[data-ui-scale="125"] .app-shell,
+html[data-ui-scale="125"] .profile-picker { zoom: 1.25; }
+html[data-ui-scale="150"] .app-shell,
+html[data-ui-scale="150"] .profile-picker { zoom: 1.5; }
+html[data-ui-scale="175"] .app-shell,
+html[data-ui-scale="175"] .profile-picker { zoom: 1.75; }
+html[data-ui-scale="200"] .app-shell,
+html[data-ui-scale="200"] .profile-picker { zoom: 2; }
+html[data-ui-scale="225"] .app-shell,
+html[data-ui-scale="225"] .profile-picker { zoom: 2.25; }
+
+html[data-ui-scale="75"] .toast-banner,
+html[data-ui-scale="75"] .player-hud-top,
+html[data-ui-scale="75"] .player-hud-bottom,
+html[data-ui-scale="75"] .player-drawer,
+html[data-ui-scale="75"] .skip-pill-wrap,
+html[data-ui-scale="75"] .next-ep-card-wrap,
+html[data-ui-scale="75"] .volume-hud,
+html[data-ui-scale="75"] .player-center-status,
+html[data-ui-scale="75"] .player-top-toast { zoom: 0.75; }
+
+html[data-ui-scale="85"] .toast-banner,
+html[data-ui-scale="85"] .player-hud-top,
+html[data-ui-scale="85"] .player-hud-bottom,
+html[data-ui-scale="85"] .player-drawer,
+html[data-ui-scale="85"] .skip-pill-wrap,
+html[data-ui-scale="85"] .next-ep-card-wrap,
+html[data-ui-scale="85"] .volume-hud,
+html[data-ui-scale="85"] .player-center-status,
+html[data-ui-scale="85"] .player-top-toast { zoom: 0.85; }
+
+html[data-ui-scale="125"] .toast-banner,
+html[data-ui-scale="125"] .player-hud-top,
+html[data-ui-scale="125"] .player-hud-bottom,
+html[data-ui-scale="125"] .player-drawer,
+html[data-ui-scale="125"] .skip-pill-wrap,
+html[data-ui-scale="125"] .next-ep-card-wrap,
+html[data-ui-scale="125"] .volume-hud,
+html[data-ui-scale="125"] .player-center-status,
+html[data-ui-scale="125"] .player-top-toast { zoom: 1.25; }
+
+html[data-ui-scale="150"] .toast-banner,
+html[data-ui-scale="150"] .player-hud-top,
+html[data-ui-scale="150"] .player-hud-bottom,
+html[data-ui-scale="150"] .player-drawer,
+html[data-ui-scale="150"] .skip-pill-wrap,
+html[data-ui-scale="150"] .next-ep-card-wrap,
+html[data-ui-scale="150"] .volume-hud,
+html[data-ui-scale="150"] .player-center-status,
+html[data-ui-scale="150"] .player-top-toast,
+html[data-ui-scale="175"] .toast-banner,
+html[data-ui-scale="175"] .player-hud-top,
+html[data-ui-scale="175"] .player-hud-bottom,
+html[data-ui-scale="175"] .player-drawer,
+html[data-ui-scale="175"] .skip-pill-wrap,
+html[data-ui-scale="175"] .next-ep-card-wrap,
+html[data-ui-scale="175"] .volume-hud,
+html[data-ui-scale="175"] .player-center-status,
+html[data-ui-scale="175"] .player-top-toast,
+html[data-ui-scale="200"] .toast-banner,
+html[data-ui-scale="200"] .player-hud-top,
+html[data-ui-scale="200"] .player-hud-bottom,
+html[data-ui-scale="200"] .player-drawer,
+html[data-ui-scale="200"] .skip-pill-wrap,
+html[data-ui-scale="200"] .next-ep-card-wrap,
+html[data-ui-scale="200"] .volume-hud,
+html[data-ui-scale="200"] .player-center-status,
+html[data-ui-scale="200"] .player-top-toast,
+html[data-ui-scale="225"] .toast-banner,
+html[data-ui-scale="225"] .player-hud-top,
+html[data-ui-scale="225"] .player-hud-bottom,
+html[data-ui-scale="225"] .player-drawer,
+html[data-ui-scale="225"] .skip-pill-wrap,
+html[data-ui-scale="225"] .next-ep-card-wrap,
+html[data-ui-scale="225"] .volume-hud,
+html[data-ui-scale="225"] .player-center-status,
+html[data-ui-scale="225"] .player-top-toast { zoom: 1.5; }
+
 .player-root,
 .player-video {
   zoom: 1;
-}
-.player-hud-top,
-.player-hud-bottom,
-.player-drawer,
-.skip-pill-wrap,
-.next-ep-card-wrap,
-.volume-hud,
-.player-center-status,
-.player-top-toast {
-  zoom: var(--ui-hud-scale, 1);
 }
 .setting-row {
   flex-wrap: wrap;

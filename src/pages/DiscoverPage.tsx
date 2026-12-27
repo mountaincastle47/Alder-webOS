@@ -117,6 +117,7 @@ export const DiscoverPage: React.FC<Props> = ({
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", marginBottom: 28 }}>
         <div className="settings-tabs" style={{ marginBottom: 0, marginRight: 12 }}>
           <button
+            type="button"
             className={`tab-btn ${mediaType === "movie" ? "active" : ""}`}
             onClick={() => {
               setMediaType("movie");
@@ -126,6 +127,7 @@ export const DiscoverPage: React.FC<Props> = ({
             {t("common.films")}
           </button>
           <button
+            type="button"
             className={`tab-btn ${mediaType === "series" ? "active" : ""}`}
             onClick={() => {
               setMediaType("series");
