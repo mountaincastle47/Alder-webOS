@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { PosterCard } from "../components/PosterCard";
+import { TvSelect } from "../components/TvSelect";
 import { useI18n } from "../services/i18n";
 import { fetchCatalog } from "../services/stremio";
 import type { MetaPreview, StremioAddon } from "../services/types";
@@ -136,35 +137,26 @@ export const DiscoverPage: React.FC<Props> = ({
         </div>
 
         {catalogs.length > 0 && (
-          <select
-            className="select-field"
-            style={{ marginRight: 12 }}
+          <TvSelect
+            style={{ marginRight: 12, minWidth: 260 }}
             value={activeCatalog?.key || ""}
-            onChange={(e) => {
-              setSelectedKey(e.target.value);
+            options={catalogs.map((c) => ({ value: c.key, label: c.label }))}
+            onChange={(val) => {
+              setSelectedKey(val);
               setGenre("All");
             }}
-          >
-            {catalogs.map((c) => (
-              <option key={c.key} value={c.key}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+          />
         )}
 
-        <select
-          className="select-field"
+        <TvSelect
+          style={{ minWidth: 220 }}
           value={genre}
-          onChange={(e) => setGenre(e.target.value)}
-        >
-          <option value="All">{t("discover.genre_all")}</option>
-          {(activeCatalog?.genres || DEFAULT_GENRES).map((g) => (
-            <option key={g} value={g}>
-              {tGenre(g)}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "All", label: t("discover.genre_all") },
+            ...(activeCatalog?.genres || DEFAULT_GENRES).map((g) => ({ value: g, label: tGenre(g) })),
+          ]}
+          onChange={(val) => setGenre(val)}
+        />
       </div>
 
       {loading && items.length === 0 ? (

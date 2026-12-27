@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_RPDB_KEY, resolvePosterWithRatings } from "./metadata";
+import { DEFAULT_RPDB_KEY, DEFAULT_TMDB_KEY, resolvePosterWithRatings } from "./metadata";
 import { pickBestAudioTrackIndex } from "./audioSelector";
 import { callLunaFetch, isWebOS } from "./http";
 import { sha256HexFallback } from "./profiles";
@@ -406,6 +406,10 @@ describe("Preferred subtitle filtering, priority auto-load, resume & skip logic"
     expect(formatVolumeBarLabel(100, false)).toBe("100%");
     expect(volumeFillPercent(50, false, 100)).toBe(50);
     expect(volumeFillPercent(50, true, 100)).toBe(0);
+  });
+
+  it("exports built-in DEFAULT_TMDB_KEY fallback so metadata language works out of the box", () => {
+    expect(DEFAULT_TMDB_KEY.length).toBeGreaterThan(10);
   });
 });
 

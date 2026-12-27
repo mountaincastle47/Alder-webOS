@@ -1768,3 +1768,331 @@ select:focus,
 .tv-switch.off .sw-dot {
   background: #9ca3af;
 }
+
+/* ============================================================================
+   10-Foot Living-Room TV Scale (1920x1080) & TV-Safe Custom Dropdowns (v2.3.4)
+   Chromium 79 safe (no flex gap reliance)
+   ============================================================================ */
+
+/* Top Bar */
+.top-bar {
+  height: 92px;
+  padding: 0 64px;
+}
+.top-bar-brand {
+  font-size: 36px;
+  margin-right: 40px;
+}
+.top-bar-tab {
+  font-size: 20px;
+  padding: 11px 22px;
+  margin-right: 10px;
+}
+.top-bar-icon-btn {
+  width: 50px;
+  height: 50px;
+  margin-right: 10px;
+}
+.top-bar-avatar,
+.profile-dot {
+  width: 44px;
+  height: 44px;
+  font-size: 18px;
+}
+.top-bar-clock {
+  font-size: 20px;
+  margin-left: 18px;
+}
+
+/* Browse Hero (strictly fixed slot heights so hovering cards NEVER jumps) */
+.browse-hero {
+  padding: 104px 64px 24px;
+  max-width: 860px;
+  height: 438px;
+  min-height: 438px;
+  max-height: 438px;
+}
+.browse-hero .hero-brand-slot {
+  height: 96px;
+  min-height: 96px;
+  max-height: 96px;
+  margin-bottom: 12px;
+}
+.browse-hero .hero-logo {
+  max-height: 92px;
+  max-width: 460px;
+}
+.browse-hero .hero-title {
+  font-size: 54px;
+}
+.browse-hero .hero-meta {
+  height: 36px;
+  min-height: 36px;
+  max-height: 36px;
+  font-size: 18px;
+  margin-bottom: 12px;
+}
+.rating-pill {
+  font-size: 16px;
+  padding: 5px 13px;
+}
+.browse-hero .hero-desc {
+  font-size: 19px;
+  height: 86px;
+  min-height: 86px;
+  max-height: 86px;
+  margin: 0 0 18px;
+}
+.browse-hero .btn-row {
+  min-height: 56px;
+}
+.browse-hero-hint {
+  font-size: 16px;
+  margin-left: 14px;
+}
+
+/* Primary / Secondary / Tab Buttons */
+.btn-primary {
+  font-size: 19px;
+  padding: 14px 30px;
+}
+.btn-secondary {
+  font-size: 18px;
+  padding: 13px 26px;
+}
+.tab-btn {
+  font-size: 18px;
+  padding: 12px 24px;
+}
+.tv-switch {
+  min-width: 118px;
+  padding: 12px 24px;
+  font-size: 18px;
+}
+.tv-switch .sw-dot {
+  width: 12px;
+  height: 12px;
+  margin-right: 10px;
+}
+.p2p-toggle-btn,
+.direct-only-badge {
+  font-size: 18px;
+  padding: 12px 24px;
+}
+.p2p-toggle-btn .status-dot,
+.direct-only-badge .status-dot {
+  width: 11px;
+  height: 11px;
+  margin-right: 10px;
+}
+.lang-switcher {
+  padding: 5px;
+}
+.lang-switcher button {
+  padding: 11px 22px;
+  font-size: 18px;
+}
+
+/* Rails & Poster Cards */
+.rails-container {
+  padding: 14px 64px 80px;
+}
+.rail-title {
+  font-size: 24px;
+}
+.poster-card {
+  width: 200px;
+}
+.poster-title {
+  font-size: 18px;
+  margin-top: 10px;
+}
+.poster-sub {
+  font-size: 15.5px;
+  margin-top: 3px;
+}
+
+/* Settings, Forms & Typography */
+.page-pad {
+  padding: 114px 64px 84px;
+}
+.page-heading {
+  font-size: 48px;
+  margin: 0 0 24px;
+}
+.settings-tabs {
+  margin-bottom: 28px;
+}
+.settings-tabs > * + * {
+  margin-left: 12px;
+}
+.settings-section {
+  padding: 26px 32px;
+  border-radius: 20px;
+  margin-bottom: 22px;
+}
+.setting-row {
+  padding: 18px 0;
+  font-size: 20px;
+}
+.setting-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text);
+}
+.setting-desc {
+  font-size: 16px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+.setting-row > div:first-child > div:first-child {
+  font-size: 20px;
+}
+.setting-row > div:first-child > div:nth-child(2) {
+  font-size: 16px !important;
+  margin-top: 4px;
+}
+.input-field,
+.select-field {
+  font-size: 18px;
+  padding: 13px 18px;
+  min-height: 52px;
+  border-radius: 12px;
+}
+
+/* TV-Safe Custom Dropdown (<TvSelect>, <MetadataLanguageDropdown>, <LanguageDropdown>) */
+.tv-select-wrap {
+  position: relative;
+  min-width: 300px;
+}
+.tv-select-trigger {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border-strong);
+  background: rgba(0, 0, 0, 0.42);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.tv-select-trigger:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.tv-select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 12px;
+}
+.tv-select-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  min-width: 340px;
+  max-width: 460px;
+  max-height: 380px;
+  overflow-y: auto;
+  background: #12100e;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.88);
+  z-index: 80;
+  padding: 6px;
+}
+.tv-select-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 18px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+.tv-select-option:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.tv-select-option.selected {
+  background: rgba(88, 63, 148, 0.52);
+  font-weight: 600;
+}
+.tv-select-option-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 12px;
+}
+.tv-select-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #22c55e;
+  flex-shrink: 0;
+}
+
+/* Modals, Tables & Profile Picker */
+.modal-card {
+  width: min(980px, 94vw);
+  padding: 30px 36px;
+}
+.sources-table th {
+  font-size: 15px;
+  padding: 11px 12px;
+}
+.sources-table td {
+  font-size: 18px;
+  padding: 15px 12px;
+}
+.picker-title {
+  font-size: 56px;
+}
+.profile-avatar-lg {
+  width: 128px;
+  height: 128px;
+  font-size: 46px;
+}
+
+/* Player Overlay & HUD */
+.icon-btn {
+  width: 50px;
+  height: 50px;
+}
+.skip-pill {
+  font-size: 20px;
+  padding: 15px 28px;
+}
+.skip-pill-dismiss {
+  width: 46px;
+  height: 46px;
+}
+.next-ep-card {
+  max-width: 400px;
+  padding: 18px 24px;
+}
+.player-drawer {
+  width: 500px;
+}
+.volume-hud {
+  width: 146px;
+  padding: 18px 18px 16px;
+}
+.volume-hud-label {
+  font-size: 16px;
+}
+.volume-pct {
+  font-size: 17px;
+  min-width: 46px;
+}

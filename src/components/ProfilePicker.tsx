@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Lock, Pencil, Plus, QrCode, Shield, Sparkles, UserCheck } from "lucide-react";
 import { useI18n } from "../services/i18n";
+import { TvSelect } from "./TvSelect";
 import { verifyMdblistApiKey, verifyTmdbApiKey } from "../services/metadata";
 import {
   createProfile,
@@ -306,15 +307,16 @@ export const ProfilePicker: React.FC<Props> = ({
                   {t("settings.stream_pref_desc")}
                 </div>
               </div>
-              <select
-                className="select-field"
+              <TvSelect
                 value={pref}
-                onChange={(e) => setPref(e.target.value as StreamPreference)}
-              >
-                <option value="best_picture">{t("profile.pref_best")}</option>
-                <option value="balanced">{t("profile.pref_balanced")}</option>
-                <option value="fast_start">{t("profile.pref_fast")}</option>
-              </select>
+                ariaLabel={t("settings.stream_pref_title")}
+                options={[
+                  { value: "best_picture", label: t("profile.pref_best") },
+                  { value: "balanced", label: t("profile.pref_balanced") },
+                  { value: "fast_start", label: t("profile.pref_fast") },
+                ]}
+                onChange={(val) => setPref(val as StreamPreference)}
+              />
             </div>
 
             <div className="setting-row">

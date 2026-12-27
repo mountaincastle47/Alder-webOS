@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { PosterCard } from "../components/PosterCard";
+import { TvSelect } from "../components/TvSelect";
 import { useI18n } from "../services/i18n";
 import type { MetaPreview } from "../services/types";
 
@@ -110,30 +111,25 @@ export const LibraryPage: React.FC<Props> = ({ items, hideRatings, posterRatings
           ))}
         </div>
 
-        <select
-          className="select-field"
-          style={{ marginRight: 12 }}
+        <TvSelect
+          style={{ marginRight: 12, minWidth: 220 }}
           value={genreFilter}
-          onChange={(e) => setGenreFilter(e.target.value)}
-        >
-          {genres.map((g) => (
-            <option key={g} value={g}>
-              {t("library.genre_prefix", { genre: g === "All" ? t("common.all") : tGenre(g) })}
-            </option>
-          ))}
-        </select>
+          options={genres.map((g) => ({
+            value: g,
+            label: t("library.genre_prefix", { genre: g === "All" ? t("common.all") : tGenre(g) }),
+          }))}
+          onChange={(val) => setGenreFilter(val)}
+        />
 
-        <select
-          className="select-field"
+        <TvSelect
+          style={{ minWidth: 200 }}
           value={decadeFilter}
-          onChange={(e) => setDecadeFilter(e.target.value)}
-        >
-          {decades.map((d) => (
-            <option key={d} value={d}>
-              {t("library.decade_prefix", { decade: d === "All" ? t("common.all") : d })}
-            </option>
-          ))}
-        </select>
+          options={decades.map((d) => ({
+            value: d,
+            label: t("library.decade_prefix", { decade: d === "All" ? t("common.all") : d }),
+          }))}
+          onChange={(val) => setDecadeFilter(val)}
+        />
       </div>
 
       {filtered.length === 0 ? (

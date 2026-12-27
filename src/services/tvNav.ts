@@ -43,6 +43,8 @@ export function getDirectionFromEvent(e: KeyboardEvent): TvDirection | null {
 
 export function getActiveScopeRoot(): ParentNode {
   return (
+    (document.querySelector(".tv-select-menu") as HTMLElement | null) ||
+    (document.querySelector(".meta-lang-dropdown-menu") as HTMLElement | null) ||
     (document.querySelector(".lang-dropdown-menu") as HTMLElement | null) ||
     (document.querySelector(".player-drawer") as HTMLElement | null) ||
     (document.querySelector(".modal-card") as HTMLElement | null) ||
@@ -322,6 +324,23 @@ export function installGlobalTvNav(onBack?: () => boolean): () => void {
     }
   };
 
+  // Capture-phase guard: never let native <select> mutate its value when navigating Up/Down with a TV remote
+  const captureGuard = (e: KeyboardEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target && target.tagName && target.tagName.toLowerCase() === "select") {
+      const dir = getDirectionFromEvent(e);
+      if (dir === "up" || dir === "down") {
+        e.preventDefault();
+        e.stopPropagation();
+        moveTvFocus(dir);
+      }
+    }
+  };
+
+  window.addEventListener("keydown", captureGuard, true);
   window.addEventListener("keydown", handler);
-  return () => window.removeEventListener("keydown", handler);
+  return () => {
+    window.removeEventListener("keydown", captureGuard, true);
+    window.removeEventListener("keydown", handler);
+  };
 }

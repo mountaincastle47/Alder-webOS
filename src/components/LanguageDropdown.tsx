@@ -113,27 +113,17 @@ export const LanguageDropdown: React.FC<Props> = ({ value, onChange }) => {
   };
 
   return (
-    <div ref={containerRef} style={{ position: "relative", minWidth: 260 }}>
+    <div ref={containerRef} style={{ position: "relative", minWidth: 340 }}>
       <button
         ref={triggerRef}
         type="button"
-        className="select-field"
+        className="tv-select-trigger"
         onClick={() => setOpen((o) => !o)}
-        style={{
-          width: "100%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          textAlign: "left",
-          cursor: "pointer",
-          borderRadius: 20,
-          padding: "8px 16px",
-        }}
       >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginRight: 10 }}>
+        <span className="tv-select-value">
           {formatLangPrefsLabel(value, appLang)}
         </span>
-        {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+        {open ? <ChevronUp size={20} style={{ flexShrink: 0 }} /> : <ChevronDown size={20} style={{ flexShrink: 0 }} />}
       </button>
 
       {open && (
@@ -142,26 +132,26 @@ export const LanguageDropdown: React.FC<Props> = ({ value, onChange }) => {
           style={{
             position: "absolute",
             right: 0,
-            top: "calc(100% + 6px)",
-            width: 320,
-            background: "#0d0d10",
-            border: "1px solid var(--border-strong)",
-            borderRadius: 12,
-            boxShadow: "0 12px 32px rgba(0,0,0,0.78)",
-            zIndex: 60,
+            top: "calc(100% + 8px)",
+            width: 420,
+            background: "#12100e",
+            border: "1.5px solid var(--border-strong)",
+            borderRadius: 14,
+            boxShadow: "0 16px 40px rgba(0,0,0,0.85)",
+            zIndex: 80,
             overflow: "hidden",
           }}
         >
-          <div style={{ padding: 8, borderBottom: "1px solid var(--border)" }}>
+          <div style={{ padding: 10, borderBottom: "1px solid var(--border)" }}>
             <input
               className="input-field"
-              style={{ width: "100%", padding: "7px 10px", fontSize: 13 }}
+              style={{ width: "100%", padding: "10px 14px", fontSize: 17, minHeight: 46 }}
               placeholder={t("sub.lang_search")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <div ref={listRef} style={{ maxHeight: 300, overflowY: "auto" }}>
+          <div ref={listRef} style={{ maxHeight: 380, overflowY: "auto" }}>
             {filtered.map((lang) => {
               const selIdx = selectedCodes.indexOf(lang.code);
               const selected = selIdx !== -1;
@@ -174,9 +164,9 @@ export const LanguageDropdown: React.FC<Props> = ({ value, onChange }) => {
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    padding: "4px 8px",
-                    background: selected ? "rgba(88, 63, 148, 0.52)" : "transparent",
-                    borderBottom: "1px solid rgba(255,255,255,0.04)",
+                    padding: "6px 10px",
+                    background: selected ? "rgba(88, 63, 148, 0.55)" : "transparent",
+                    borderBottom: "1px solid rgba(255,255,255,0.05)",
                   }}
                 >
                   <button
@@ -202,10 +192,10 @@ export const LanguageDropdown: React.FC<Props> = ({ value, onChange }) => {
                       border: "none",
                       borderRadius: 8,
                       color: "#fff",
-                      fontSize: 14,
+                      fontSize: 18,
                       fontWeight: selected ? 600 : 400,
-                      padding: "7px 8px",
-                      marginRight: 6,
+                      padding: "10px 10px",
+                      marginRight: 8,
                       cursor: "pointer",
                       textAlign: "left",
                     }}

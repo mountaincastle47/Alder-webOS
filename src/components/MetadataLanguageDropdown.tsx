@@ -72,30 +72,20 @@ export const MetadataLanguageDropdown: React.FC<Props> = ({ value, onChange }) =
   }, [query, selectedTag, appLang]);
 
   return (
-    <div ref={containerRef} style={{ position: "relative", minWidth: 260 }}>
+    <div ref={containerRef} style={{ position: "relative", minWidth: 340 }}>
       <button
         ref={triggerRef}
         type="button"
-        className="select-field"
+        className="tv-select-trigger"
         onClick={() => {
           setQuery("");
           setOpen((o) => !o);
         }}
-        style={{
-          width: "100%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          textAlign: "left",
-          cursor: "pointer",
-          borderRadius: 20,
-          padding: "8px 16px",
-        }}
       >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginRight: 10 }}>
+        <span className="tv-select-value">
           {formatMetadataLanguageLabel(value, appLang)}
         </span>
-        {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+        {open ? <ChevronUp size={20} style={{ flexShrink: 0 }} /> : <ChevronDown size={20} style={{ flexShrink: 0 }} />}
       </button>
 
       {open && (
@@ -104,26 +94,26 @@ export const MetadataLanguageDropdown: React.FC<Props> = ({ value, onChange }) =
           style={{
             position: "absolute",
             right: 0,
-            top: "calc(100% + 6px)",
-            width: 320,
-            background: "#0d0d10",
-            border: "1px solid var(--border-strong)",
-            borderRadius: 12,
-            boxShadow: "0 12px 32px rgba(0,0,0,0.78)",
-            zIndex: 60,
+            top: "calc(100% + 8px)",
+            width: 420,
+            background: "#12100e",
+            border: "1.5px solid var(--border-strong)",
+            borderRadius: 14,
+            boxShadow: "0 16px 40px rgba(0,0,0,0.85)",
+            zIndex: 80,
             overflow: "hidden",
           }}
         >
-          <div style={{ padding: 8, borderBottom: "1px solid var(--border)" }}>
+          <div style={{ padding: 10, borderBottom: "1px solid var(--border)" }}>
             <input
               className="input-field"
-              style={{ width: "100%", padding: "7px 10px", fontSize: 13 }}
+              style={{ width: "100%", padding: "10px 14px", fontSize: 17, minHeight: 46 }}
               placeholder={t("sub.lang_search")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <div style={{ maxHeight: 300, overflowY: "auto" }}>
+          <div style={{ maxHeight: 380, overflowY: "auto" }}>
             {filtered.map((lang) => {
               const isSelected = lang.tag.toLowerCase() === selectedTag.toLowerCase();
               const label = appLang === "ko" ? lang.koName : lang.name;
@@ -131,6 +121,7 @@ export const MetadataLanguageDropdown: React.FC<Props> = ({ value, onChange }) =
                 <button
                   key={lang.tag}
                   type="button"
+                  data-autofocus={isSelected ? "true" : undefined}
                   onClick={() => {
                     onChange(lang.tag);
                     setOpen(false);
@@ -142,29 +133,29 @@ export const MetadataLanguageDropdown: React.FC<Props> = ({ value, onChange }) =
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    padding: "9px 14px",
-                    background: isSelected ? "rgba(88, 63, 148, 0.52)" : "transparent",
+                    padding: "13px 18px",
+                    background: isSelected ? "rgba(88, 63, 148, 0.55)" : "transparent",
                     border: "none",
-                    borderBottom: "1px solid rgba(255,255,255,0.04)",
+                    borderBottom: "1px solid rgba(255,255,255,0.05)",
                     color: "#fff",
-                    fontSize: 14,
+                    fontSize: 18,
                     fontWeight: isSelected ? 600 : 400,
                     cursor: "pointer",
                     textAlign: "left",
                   }}
                 >
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginRight: 8 }}>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginRight: 10 }}>
                     {label}
                   </span>
                   <span style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
-                    <span style={{ fontSize: 11.5, color: "rgba(255,255,255,0.55)", marginRight: 6 }}>
+                    <span style={{ fontSize: 14.5, color: "rgba(255,255,255,0.6)", marginRight: 8 }}>
                       {lang.tag}
                     </span>
                     {isSelected && (
                       <span
                         style={{
-                          width: 7,
-                          height: 7,
+                          width: 9,
+                          height: 9,
                           borderRadius: "50%",
                           background: "#22c55e",
                           flexShrink: 0,

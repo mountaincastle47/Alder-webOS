@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { LanguageDropdown } from "../components/LanguageDropdown";
 import { MetadataLanguageDropdown } from "../components/MetadataLanguageDropdown";
+import { TvSelect } from "../components/TvSelect";
 import { isWebOS } from "../services/http";
 import { useI18n } from "../services/i18n";
 import { verifyMdblistApiKey, verifyRpdbApiKey, verifyTmdbApiKey } from "../services/metadata";
@@ -161,15 +162,16 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.stream_pref_desc")}
               </div>
             </div>
-            <select
-              className="select-field"
+            <TvSelect
               value={s.streamPreference}
-              onChange={(e) => onUpdateSettings({ streamPreference: e.target.value as StreamPreference })}
-            >
-              <option value="best_picture">{t("profile.pref_best")}</option>
-              <option value="balanced">{t("profile.pref_balanced")}</option>
-              <option value="fast_start">{t("profile.pref_fast")}</option>
-            </select>
+              ariaLabel={t("settings.stream_pref_title")}
+              options={[
+                { value: "best_picture", label: t("profile.pref_best") },
+                { value: "balanced", label: t("profile.pref_balanced") },
+                { value: "fast_start", label: t("profile.pref_fast") },
+              ]}
+              onChange={(val) => onUpdateSettings({ streamPreference: val as StreamPreference })}
+            />
           </div>
 
           <div className="setting-row">
@@ -179,16 +181,17 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.stream_order_desc")}
               </div>
             </div>
-            <select
-              className="select-field"
+            <TvSelect
               value={s.streamSortOrder ?? "quality_size"}
-              onChange={(e) => onUpdateSettings({ streamSortOrder: e.target.value as StreamSortOrder })}
-            >
-              <option value="quality_size">{t("settings.order_quality_size")}</option>
-              <option value="size_quality">{t("settings.order_size_quality")}</option>
-              <option value="quality_smallest">{t("settings.order_quality_smallest")}</option>
-              <option value="addon_order">{t("settings.order_addon")}</option>
-            </select>
+              ariaLabel={t("settings.stream_order_title")}
+              options={[
+                { value: "quality_size", label: t("settings.order_quality_size") },
+                { value: "size_quality", label: t("settings.order_size_quality") },
+                { value: "quality_smallest", label: t("settings.order_quality_smallest") },
+                { value: "addon_order", label: t("settings.order_addon") },
+              ]}
+              onChange={(val) => onUpdateSettings({ streamSortOrder: val as StreamSortOrder })}
+            />
           </div>
 
           <div className="setting-row">
@@ -239,17 +242,18 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.audio_dub_desc")}
               </div>
             </div>
-            <select
-              className="select-field"
+            <TvSelect
               value={s.audioDubPreference ?? "original"}
-              onChange={(e) =>
-                onUpdateSettings({ audioDubPreference: e.target.value as "original" | "dub" | "none" })
+              ariaLabel={t("settings.audio_dub_title")}
+              options={[
+                { value: "original", label: t("settings.dub_original") },
+                { value: "dub", label: t("settings.dub_preferred") },
+                { value: "none", label: t("settings.dub_none") },
+              ]}
+              onChange={(val) =>
+                onUpdateSettings({ audioDubPreference: val as "original" | "dub" | "none" })
               }
-            >
-              <option value="original">{t("settings.dub_original")}</option>
-              <option value="dub">{t("settings.dub_preferred")}</option>
-              <option value="none">{t("settings.dub_none")}</option>
-            </select>
+            />
           </div>
 
           <div className="setting-row">
@@ -402,14 +406,15 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.skip_intro_mode_desc")}
               </div>
             </div>
-            <select
-              className="select-field"
+            <TvSelect
               value={s.autoSkipMode ?? "verified_only"}
-              onChange={(e) => onUpdateSettings({ autoSkipMode: e.target.value as AutoSkipMode })}
-            >
-              <option value="verified_only">{t("settings.skip_mode_verified")}</option>
-              <option value="verified_and_auto">{t("settings.skip_mode_auto")}</option>
-            </select>
+              ariaLabel={t("settings.skip_intro_mode_title")}
+              options={[
+                { value: "verified_only", label: t("settings.skip_mode_verified") },
+                { value: "verified_and_auto", label: t("settings.skip_mode_auto") },
+              ]}
+              onChange={(val) => onUpdateSettings({ autoSkipMode: val as AutoSkipMode })}
+            />
           </div>
 
           <div className="setting-row">
@@ -447,14 +452,15 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.skip_outro_mode_desc")}
               </div>
             </div>
-            <select
-              className="select-field"
+            <TvSelect
               value={s.autoSkipOutroMode ?? "verified_only"}
-              onChange={(e) => onUpdateSettings({ autoSkipOutroMode: e.target.value as AutoSkipMode })}
-            >
-              <option value="verified_only">{t("settings.skip_mode_verified")}</option>
-              <option value="verified_and_auto">{t("settings.skip_mode_auto")}</option>
-            </select>
+              ariaLabel={t("settings.skip_outro_mode_title")}
+              options={[
+                { value: "verified_only", label: t("settings.skip_mode_verified") },
+                { value: "verified_and_auto", label: t("settings.skip_mode_auto") },
+              ]}
+              onChange={(val) => onUpdateSettings({ autoSkipOutroMode: val as AutoSkipMode })}
+            />
           </div>
         </div>
       )}
@@ -463,8 +469,8 @@ export const SettingsPage: React.FC<Props> = ({
         <div className="settings-section">
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>{t("settings.app_lang_title")}</div>
-              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+              <div className="setting-title">{t("settings.app_lang_title")}</div>
+              <div className="setting-desc">
                 {t("settings.app_lang_desc")}
               </div>
             </div>
@@ -488,6 +494,19 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
+              <div className="setting-title">{t("settings.meta_lang_title")}</div>
+              <div className="setting-desc">
+                {t("settings.meta_lang_desc")}
+              </div>
+            </div>
+            <MetadataLanguageDropdown
+              value={s.metadataLanguage}
+              onChange={(tag) => onUpdateSettings({ metadataLanguage: tag })}
+            />
+          </div>
+
+          <div className="setting-row">
+            <div>
               <div style={{ fontWeight: 600 }}>{t("settings.oled_title")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
                 {t("settings.oled_desc")}
@@ -507,19 +526,20 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.hero_desc")}
               </div>
             </div>
-            <select
-              className="select-field"
+            <TvSelect
               value={s.heroSource}
-              onChange={(e) =>
+              ariaLabel={t("settings.hero_title")}
+              options={[
+                { value: "cinemeta", label: t("settings.hero_cinemeta") },
+                { value: "anime_schedule", label: t("settings.hero_anime") },
+                { value: "off", label: t("settings.hero_off") },
+              ]}
+              onChange={(val) =>
                 onUpdateSettings({
-                  heroSource: e.target.value as "cinemeta" | "anime_schedule" | "mdblist" | "off",
+                  heroSource: val as "cinemeta" | "anime_schedule" | "mdblist" | "off",
                 })
               }
-            >
-              <option value="cinemeta">{t("settings.hero_cinemeta")}</option>
-              <option value="anime_schedule">{t("settings.hero_anime")}</option>
-              <option value="off">{t("settings.hero_off")}</option>
-            </select>
+            />
           </div>
 
           <div className="setting-row">
@@ -529,16 +549,17 @@ export const SettingsPage: React.FC<Props> = ({
                 {t("settings.ratings_desc")}
               </div>
             </div>
-            <select
-              className="select-field"
+            <TvSelect
               value={s.ratingsDisplay}
-              onChange={(e) => onUpdateSettings({ ratingsDisplay: e.target.value as RatingsDisplay })}
-            >
-              <option value="off">{t("settings.ratings_off")}</option>
-              <option value="imdb">{t("settings.ratings_imdb")}</option>
-              <option value="both">{t("settings.ratings_both")}</option>
-              <option value="all">{t("settings.ratings_all")}</option>
-            </select>
+              ariaLabel={t("settings.ratings_title")}
+              options={[
+                { value: "off", label: t("settings.ratings_off") },
+                { value: "imdb", label: t("settings.ratings_imdb") },
+                { value: "both", label: t("settings.ratings_both") },
+                { value: "all", label: t("settings.ratings_all") },
+              ]}
+              onChange={(val) => onUpdateSettings({ ratingsDisplay: val as RatingsDisplay })}
+            />
           </div>
 
           <div className="setting-row">
@@ -694,23 +715,10 @@ export const SettingsPage: React.FC<Props> = ({
             </div>
           </div>
           {mdblistMsg && (
-            <div style={{ fontSize: 12, color: mdblistMsg.ok ? "#4ade80" : "#f87171", marginBottom: 10 }}>
+            <div style={{ fontSize: 15, color: mdblistMsg.ok ? "#4ade80" : "#f87171", marginBottom: 10 }}>
               MDBList: {mdblistMsg.text}
             </div>
           )}
-
-          <div className="setting-row">
-            <div>
-              <div style={{ fontWeight: 600 }}>{t("settings.meta_lang_title")}</div>
-              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                {t("settings.meta_lang_desc")}
-              </div>
-            </div>
-            <MetadataLanguageDropdown
-              value={s.metadataLanguage}
-              onChange={(tag) => onUpdateSettings({ metadataLanguage: tag })}
-            />
-          </div>
         </div>
       )}
 
