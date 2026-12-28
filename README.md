@@ -1,3 +1,9 @@
+> [!IMPORTANT]
+> **This repository has been archived and superseded by [Vesper (`mountaincastle47/Vesper`)](https://github.com/mountaincastle47/Vesper).**
+>
+> All five platforms (Windows, LG webOS Standard & Direct Zero-P2P, Android TV, and Android Mobile) are now unified in a single monorepo with shared core logic and unified releases.
+> Download the latest installers, IPKs, and APKs at **[Vesper Releases](https://github.com/mountaincastle47/Vesper/releases/latest)**.
+
 # Alder for LG webOS
 
 A calm, remote-friendly **Stremio client for LG webOS TVs and CineBeam projectors**, built to match the Alder experience on Windows, Android Mobile, and Android TV.
