@@ -42,6 +42,7 @@ export interface EmbeddedTrackInfo {
 }
 
 interface Props {
+  videoId?: string;
   title: string;
   subtitle?: string;
   videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -63,8 +64,10 @@ interface Props {
   preferredSubLangs: string;
   rememberedSubLang?: string | null;
   activeSubLang?: string | null;
+  activeSubSource?: "none" | "embedded" | "addon";
   activeSubCues: SubtitleCue[];
   activeSubLabel?: string;
+  onCycleSameLangSub?: () => void;
   subDelaySec: number;
   subPos: number;
   subScale: number;
@@ -116,6 +119,7 @@ function fmtTime(sec: number): string {
 }
 
 export const PlayerOverlay: React.FC<Props> = React.memo(({
+  videoId = "",
   title,
   subtitle,
   videoRef,
@@ -137,8 +141,10 @@ export const PlayerOverlay: React.FC<Props> = React.memo(({
   preferredSubLangs,
   rememberedSubLang,
   activeSubLang,
+  activeSubSource = "none",
   activeSubCues,
   activeSubLabel,
+  onCycleSameLangSub,
   subDelaySec,
   subPos,
   subScale,
@@ -732,6 +738,19 @@ export const PlayerOverlay: React.FC<Props> = React.memo(({
           </div>
 
           <div style={{ display: "flex", alignItems: "center" }}>
+            {onCycleSameLangSub && (
+              <button
+                type="button"
+                data-testid="player-switch-sub-btn"
+                className="btn-secondary"
+                style={{ marginRight: 8 }}
+                title={t("player.switch_sub")}
+                onClick={onCycleSameLangSub}
+              >
+                <RefreshCw size={15} style={{ marginRight: 6, verticalAlign: "middle" }} />
+                {t("player.switch_sub")}
+              </button>
+            )}
             <button
               type="button"
               data-testid="player-sources-btn"
@@ -784,7 +803,7 @@ export const PlayerOverlay: React.FC<Props> = React.memo(({
           <div style={{ marginBottom: 18 }}>
             <div className="drawer-section-label">{t("player.subtitles")}</div>
             <button
-              className={`drawer-item ${!activeSubLabel && !activeSubLang ? "active" : ""}`}
+              className={`drawer-item ${activeSubSource === "none" ? "active" : ""}`}
               onClick={onSelectSubOff}
             >
               <span>{t("common.off")}</span>
@@ -793,7 +812,7 @@ export const PlayerOverlay: React.FC<Props> = React.memo(({
             {visibleEmbeddedSubs.map((tr) => (
               <button
                 key={`emb-${tr.id}`}
-                className={`drawer-item ${tr.selected ? "active" : ""}`}
+                className={`drawer-item ${activeSubSource === "embedded" && tr.selected ? "active" : ""}`}
                 onClick={() => onSelectEmbeddedSub(tr.id)}
               >
                 <span>{tr.label || tLangName(tr.lang) || `#${tr.id + 1}`}</span>
@@ -816,13 +835,13 @@ export const PlayerOverlay: React.FC<Props> = React.memo(({
             )}
 
             {visibleGroups.map((g) => {
-              const isSelected = Boolean(activeSubLang && langMatches(activeSubLang, g.code));
+              const isSelected = activeSubSource === "addon" && Boolean(activeSubLang && langMatches(activeSubLang, g.code));
               const prioIdx = preferredCodes.findIndex((p) => p === g.code);
               const isExpanded = expandedLangCode === g.code;
               const foundLang = findWorldLang(g.code);
               const displayName = foundLang ? (lang === "ko" ? foundLang.koName : foundLang.name) : g.name;
               const rankedFiles = isExpanded
-                ? rankSubtitleCandidates(g.candidates, { releaseText: curStream?.release || "" })
+                ? rankSubtitleCandidates(g.candidates, { releaseText: curStream?.release || "", videoId, titleName: title })
                 : [];
               return (
                 <div key={g.code} style={{ marginBottom: 6 }}>
@@ -833,6 +852,8 @@ export const PlayerOverlay: React.FC<Props> = React.memo(({
                       onClick={() => {
                         const ranked = rankSubtitleCandidates(g.candidates, {
                           releaseText: curStream?.release || "",
+                          videoId,
+                          titleName: title,
                         });
                         if (ranked[0]) onSelectAddonSubtitle(ranked[0]);
                       }}

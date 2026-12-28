@@ -144,7 +144,19 @@ export function computeEpisodeAccuracy(text: string, targetVideoId?: string): nu
       }
     }
   }
-  if (found.length === 0) return 1;
+  if (found.length === 0) {
+    const seasonOnlyRe = /\b(?:season[\s._-]*(\d{1,2})|s(\d{2}))\b/gi;
+    const seasons: number[] = [];
+    let sm: RegExpExecArray | null;
+    while ((sm = seasonOnlyRe.exec(text)) !== null) {
+      const sv = parseInt(sm[1] || sm[2], 10);
+      if (!Number.isNaN(sv)) seasons.push(sv);
+    }
+    if (seasons.length > 0 && !seasons.includes(targetS)) {
+      return 0;
+    }
+    return 1;
+  }
   if (found.some((f) => f.s === targetS && targetE >= f.e1 && targetE <= f.e2)) {
     return 2;
   }
@@ -160,10 +172,16 @@ export function computeTitleAccuracy(text: string, titleName?: string): number {
     .split(/\s+/)
     .filter((t) => t.length >= 2 && !stopWords.has(t));
   if (tokens.length === 0) return 1;
-  const normText = text.toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  const textTokens = new Set(
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter((t) => t.length >= 2)
+  );
   let matches = 0;
   for (const tok of tokens) {
-    if (normText.includes(tok)) matches += 1;
+    if (textTokens.has(tok)) matches += 1;
   }
   if (matches === 0) return 0;
   if (matches === tokens.length || (tokens.length >= 2 && matches >= 2)) return 2;

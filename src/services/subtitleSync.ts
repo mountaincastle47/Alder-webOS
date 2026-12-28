@@ -776,6 +776,29 @@ function refineOffsetWeightedMedianSec(
   return baseOffsetSec + filtered[filtered.length - 1].r;
 }
 
+export function validateTargetScript(text: string, lang?: string): boolean {
+  if (!lang) return true;
+  const base = lang.trim().toLowerCase().split(/[-_]/)[0];
+  let letters = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if ((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a) || code >= 0xc0) letters++;
+  }
+  if (letters < 50) return true;
+  let re: RegExp | null = null;
+  if (base === "ko" || base === "kor" || base === "korean") re = /[\uAC00-\uD7A3\u3131-\u318E]/g;
+  else if (base === "ja" || base === "jpn" || base === "japanese") re = /[\u3040-\u30FF\u4E00-\u9FFF]/g;
+  else if (base === "zh" || base === "zho" || base === "chi" || base === "chinese" || base === "chs" || base === "cht") re = /[\u4E00-\u9FFF]/g;
+  else if (base === "ru" || base === "rus" || base === "uk" || base === "ukr" || base === "bg") re = /[\u0400-\u04FF]/g;
+  else if (base === "ar" || base === "ara" || base === "fa" || base === "per") re = /[\u0600-\u06FF]/g;
+  else if (base === "th" || base === "tha") re = /[\u0E00-\u0E7F]/g;
+  else if (base === "he" || base === "heb") re = /[\u0590-\u05FF]/g;
+  else if (base === "el" || base === "gre" || base === "ell") re = /[\u0370-\u03FF]/g;
+  if (!re) return true;
+  const matches = text.match(re);
+  return Boolean(matches && matches.length >= 5);
+}
+
 /**
  * 3-stage Multi-Anchor (start/mid/end) Vote Histogram + Speech-Onset-Weighted F1
  * + Weighted-Median Onset Residual Polish + PAL<->NTSC framerate detection (ALL cues, +-360s).
@@ -1361,8 +1384,8 @@ export class LiveWebOsAudioVadSyncer {
   public offsetSec = 0;
 
   private static readonly STEP = 0.05;
-  private static readonly MAX_SHIFT = 120;
-  private static readonly MIN_SAMPLES = 160; // 8s @ 20Hz (fast lock with confirmation)
+  private static readonly MAX_SHIFT = 45;
+  private static readonly MIN_SAMPLES = 240; // 12s @ 20Hz (false-lock safe)
   private static readonly MAX_SAMPLES = 600; // 30s @ 20Hz
 
   loadExternal(cues: SubtitleCue[]) {
@@ -1462,7 +1485,7 @@ export class LiveWebOsAudioVadSyncer {
     }
 
     const fracA = activeBins / gridLen;
-    if (fracA < 0.12 || fracA > 0.88 || bursts < 4 || firstSp < 0 || (lastSp - firstSp) * step < 8.0) {
+    if (fracA < 0.12 || fracA > 0.88 || bursts < 5 || firstSp < 0 || (lastSp - firstSp) * step < 12.0) {
       return null;
     }
     const varA = sumA2 - (sumA * sumA) / gridLen;
@@ -1556,27 +1579,28 @@ export class LiveWebOsAudioVadSyncer {
         break;
       }
     }
+    const zeroR = corrAtLag(0);
     const margin = bestR - Math.max(secondR, 0);
-    const bestOffset = subLag * step;
+    let bestOffset = subLag * step;
+    if (zeroR >= bestR - 0.08 && zeroR >= 0.35) {
+      bestOffset = 0;
+      bestR = zeroR;
+    }
 
+    const absOff = Math.abs(bestOffset);
     let strong = false;
-    let candR = 0.26;
-    let candM = 0.08;
-    let candDt = 1.2;
-    if (n < 240) {
-      strong = bestR >= 0.56 && margin >= 0.16;
-      candR = 0.42; candM = 0.12; candDt = 1.2;
-    } else if (n < 360) {
-      strong = bestR >= 0.40 && margin >= 0.12;
-      candR = 0.32; candM = 0.09; candDt = 1.0;
-    } else {
-      strong = bestR >= 0.30 && margin >= 0.09;
+    let candR = 0.60;
+    let candM = 0.18;
+    const candDt = 3.0;
+    if (absOff <= 15) {
+      strong = bestR >= 0.50 && margin >= 0.14;
+      candR = 0.42; candM = 0.11;
     }
     let confirmed = false;
     if (!strong && bestR >= candR && margin >= candM) {
-      if (this.lastCand && posSec - this.lastCand.t >= candDt && Math.abs(this.lastCand.d - bestOffset) <= 0.3) {
+      if (this.lastCand && posSec - this.lastCand.t >= candDt && Math.abs(this.lastCand.d - bestOffset) <= 0.25) {
         confirmed = true;
-      } else if (!this.lastCand || Math.abs(this.lastCand.d - bestOffset) > 0.3) {
+      } else if (!this.lastCand || Math.abs(this.lastCand.d - bestOffset) > 0.25) {
         this.lastCand = { d: bestOffset, t: posSec };
       }
     } else if (!strong) {
@@ -1587,7 +1611,7 @@ export class LiveWebOsAudioVadSyncer {
     const isFinal = n >= 440 || (bestR >= 0.58 && margin >= 0.16);
     const shouldUpdate =
       this.appliedOffset === null ||
-      (bestR >= this.lockedR + 0.08 && Math.abs(bestOffset - this.appliedOffset) >= 0.08);
+      (bestR >= this.lockedR + 0.12 && Math.abs(bestOffset - this.appliedOffset) >= 0.25);
     if (isFinal) this.locked = true;
     if (!shouldUpdate) return null;
 

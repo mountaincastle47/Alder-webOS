@@ -16,14 +16,17 @@ import { useI18n } from "./services/i18n";
 import { inferOriginalLanguage, parseLangPrefs } from "./services/languages";
 import { fetchAnimeAiringSeason, fetchAnimeScheduleToday } from "./services/metadata";
 import {
+  canonicalTitleKey,
   getActiveProfileId,
   getTitleAudioLang,
+  getTitleSpeed,
   getTitleSubLang,
   getWatchedVideoIds,
   loadProfiles,
   normalizeUiScale,
   setActiveProfileId,
   setTitleAudioLang,
+  setTitleSpeed,
   setTitleSubLang,
   setWatchedVideoIds,
   updateProfile,
@@ -76,6 +79,7 @@ import {
   rawSubtitleUrl,
   resolveConsensusReferenceCues,
   setCachedSyncEntry,
+  validateTargetScript,
   type SubtitleCue,
 } from "./services/subtitleSync";
 import { checkForUpdate } from "./services/updater";
@@ -168,6 +172,8 @@ export const App: React.FC = () => {
   const [activeCueLines, setActiveCueLines] = useState<string[]>([]);
   const [activeSubLang, setActiveSubLang] = useState<string | null>(null);
   const [activeSubLabel, setActiveSubLabel] = useState<string | undefined>(undefined);
+  const [activeSubSource, setActiveSubSource] = useState<"none" | "embedded" | "addon">("none");
+  const [triedSubUrls, setTriedSubUrls] = useState<string[]>([]);
   const [subDelaySec, setSubDelaySec] = useState(0);
   const [subAutoSyncStatus, setSubAutoSyncStatus] = useState("");
   const [embeddedAudioTracks, setEmbeddedAudioTracks] = useState<EmbeddedTrackInfo[]>([]);
@@ -1187,6 +1193,11 @@ export const App: React.FC = () => {
           return;
         }
         const text = decodeSubtitleBytes(res.bytes, sub.lang, sencHint);
+        if (!validateTargetScript(text, sub.lang)) {
+          showToast(t("player.sub_empty"));
+          setSubAutoSyncStatus("");
+          return;
+        }
         const rawCues = parseSubtitleText(text);
         if (rawCues.length === 0) {
           showToast(t("player.sub_empty"));
@@ -1239,11 +1250,19 @@ export const App: React.FC = () => {
         setActiveSubCues(finalCues);
         setActiveSubLang(sub.lang);
         setActiveSubLabel(sub.label || sub.addonName);
+        setActiveSubSource("addon");
         if (!preSynced) setSubDelaySec(0);
+        if (videoRef.current?.textTracks) {
+          for (let i = 0; i < videoRef.current.textTracks.length; i++) {
+            if (videoRef.current.textTracks[i].mode === "showing") {
+              videoRef.current.textTracks[i].mode = "hidden";
+            }
+          }
+        }
         refreshEmbeddedTracks();
 
         if (persistLang && activeProfile && curSess) {
-          setTitleSubLang(activeProfile.id, curSess.item.id, sub.lang);
+          setTitleSubLang(activeProfile.id, canonicalTitleKey(curSess.item.id, curSess.videoId), sub.lang);
         }
 
         if (!preSynced && activeProfile?.settings.autoSyncSubs !== false) {
@@ -1299,7 +1318,7 @@ export const App: React.FC = () => {
         }
 
         const preferredCsv = activeProfile.settings.subLangs;
-        const remembered = preferredLangOverride ?? getTitleSubLang(activeProfile.id, sess.item.id);
+        const remembered = preferredLangOverride ?? getTitleSubLang(activeProfile.id, canonicalTitleKey(sess.item.id, sess.videoId));
         const preferredCodes =
           remembered && remembered !== "off"
             ? [remembered, ...parseLangPrefs(preferredCsv)].join(",")
@@ -1318,6 +1337,33 @@ export const App: React.FC = () => {
         setAddonSubtitles(subs);
         if (remembered === "off" || subs.length === 0) return;
 
+        // Embedded-first rule: if the stream has a non-forced embedded subtitle matching a
+        // preferred/remembered language, use it and do NOT auto-download or auto-sync external subs!
+        const vidEl = videoRef.current;
+        if (vidEl && vidEl.textTracks && vidEl.textTracks.length > 0) {
+          const prio = parseLangPrefs(preferredCodes);
+          for (const prefCode of prio) {
+            for (let i = 0; i < vidEl.textTracks.length; i++) {
+              const tr = vidEl.textTracks[i];
+              if (tr.kind === "metadata" || tr.kind === "chapters") continue;
+              if (/forced|signs|songs/i.test(tr.label || "")) continue;
+              const trLang = (tr.language || "").toLowerCase();
+              if (trLang && trLang.startsWith(prefCode.toLowerCase())) {
+                for (let j = 0; j < vidEl.textTracks.length; j++) {
+                  vidEl.textTracks[j].mode = j === i ? "showing" : "disabled";
+                }
+                setActiveSubCues([]);
+                setActiveSubLang(tr.language || prefCode);
+                setActiveSubLabel(tr.label || tr.language || undefined);
+                setActiveSubSource("embedded");
+                setSubAutoSyncStatus("");
+                refreshEmbeddedTracks();
+                return;
+              }
+            }
+          }
+        }
+
         const groups = groupSubtitlesByLanguage(subs, preferredCodes);
         const autoGroup = pickAutoSubtitleGroup({
           langGroups: groups,
@@ -1328,8 +1374,10 @@ export const App: React.FC = () => {
           const ranked = rankSubtitleCandidates(autoGroup.candidates, {
             releaseText: stream?.release || "",
             videoId: sess.videoId,
+            titleName: sess.item.name,
           });
           if (ranked[0]) {
+            setTriedSubUrls([ranked[0].url]);
             void loadAddonSubtitle(ranked[0], subs, false, sess);
           }
         }
@@ -1382,11 +1430,13 @@ export const App: React.FC = () => {
       setPlaybackError(null);
       setFailoverBanner(null);
       setLowerQualityOfferIdx(null);
-      setPlaybackSpeed(1.0);
+      setPlaybackSpeed(getTitleSpeed(activeProfile.id, canonicalTitleKey(item.id, videoId)));
       setAddonSubtitles([]);
       setActiveSubCues([]);
       setActiveSubLang(null);
       setActiveSubLabel(undefined);
+      setActiveSubSource("none");
+      setTriedSubUrls([]);
       setSubDelaySec(0);
       setSubAutoSyncStatus("");
       setMarkers([]);
@@ -1439,22 +1489,7 @@ export const App: React.FC = () => {
       // Compute OpenSubtitles hash + fetch subtitles across installed addons + OpenSubtitles v3 fallback
       void fetchSubtitlesForSession(sess);
 
-      // Probe CORS non-blocking so crossOrigin="anonymous" enables Audio-VAD only when safe
-      const sUrl = streams[startIdx]?.url || "";
-      if (sUrl && /^https?:/i.test(sUrl)) {
-        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-        const tid = window.setTimeout(() => ctrl?.abort(), 1500);
-        fetch(sUrl, { method: "HEAD", mode: "cors", signal: ctrl?.signal })
-          .then((r) => {
-            if (r.ok && sessionRef.current?.videoId === videoId && sessionRef.current?.currentIdx === startIdx) {
-              const updated = { ...sessionRef.current, streamCorsAllowed: true };
-              sessionRef.current = updated;
-              setSession(updated);
-            }
-          })
-          .catch(() => {})
-          .finally(() => window.clearTimeout(tid));
-      }
+      // Avoid mutating <video crossOrigin> after playback starts (which flushes the HTML5 video buffer).
     },
     [activeProfile, addons, cleanupLiveSync, fetchSubtitlesForSession, showToast, t]
   );
@@ -2332,6 +2367,7 @@ export const App: React.FC = () => {
 
       {session && activeStream && activeStream.url && (
         <PlayerOverlay
+          videoId={session.videoId}
           title={session.title}
           subtitle={session.subtitle}
           videoRef={videoRef}
@@ -2359,10 +2395,59 @@ export const App: React.FC = () => {
           addonSubtitles={addonSubtitles}
           addonSubsLoading={addonSubsLoading}
           preferredSubLangs={activeProfile.settings.subLangs}
-          rememberedSubLang={getTitleSubLang(activeProfile.id, session.item.id)}
+          rememberedSubLang={getTitleSubLang(activeProfile.id, canonicalTitleKey(session.item.id, session.videoId))}
           activeSubLang={activeSubLang}
+          activeSubSource={activeSubSource}
           activeSubCues={activeSubCues}
           activeSubLabel={activeSubLabel}
+          onCycleSameLangSub={() => {
+            const langCode =
+              (activeSubLang ? activeSubLang.toLowerCase().split(/[-_]/)[0] : null) ||
+              (getTitleSubLang(activeProfile.id, canonicalTitleKey(session.item.id, session.videoId)) || "").toLowerCase().split(/[-_]/)[0] ||
+              parseLangPrefs(activeProfile.settings.subLangs)[0] ||
+              "en";
+            const groups = groupSubtitlesByLanguage(addonSubtitles, activeProfile.settings.subLangs);
+            const grp = groups.find((g) => g.code.toLowerCase().startsWith(langCode));
+            if (grp && grp.candidates.length > 0) {
+              const ranked = rankSubtitleCandidates(grp.candidates, {
+                releaseText: session.streams[session.currentIdx]?.release || "",
+                videoId: session.videoId,
+                titleName: session.item.name,
+              });
+              const pool = ranked.length > 0 ? ranked : grp.candidates;
+              const curIdx = activeSubUrlRef.current ? pool.findIndex((c) => c.url === activeSubUrlRef.current) : -1;
+              const nextIdx = (curIdx + 1) % pool.length;
+              const nextSub = pool[nextIdx];
+              setTriedSubUrls((prev) => (prev.includes(nextSub.url) ? prev : [...prev, nextSub.url]));
+              void loadAddonSubtitle(nextSub, addonSubtitles, true);
+              showToast(`${grp.name} (${nextIdx + 1}/${pool.length})`);
+              return;
+            }
+            const vid = videoRef.current;
+            if (vid && vid.textTracks && vid.textTracks.length > 1) {
+              const sameEmb: number[] = [];
+              for (let i = 0; i < vid.textTracks.length; i++) {
+                if ((vid.textTracks[i].language || "").toLowerCase().startsWith(langCode)) {
+                  sameEmb.push(i);
+                }
+              }
+              if (sameEmb.length > 1) {
+                const cur = sameEmb.findIndex((idx) => vid.textTracks[idx].mode === "showing");
+                const nextTrackIdx = sameEmb[(cur + 1) % sameEmb.length];
+                for (let i = 0; i < vid.textTracks.length; i++) {
+                  vid.textTracks[i].mode = i === nextTrackIdx ? "showing" : "disabled";
+                }
+                setActiveSubSource("embedded");
+                setActiveSubCues([]);
+                setActiveSubLang(vid.textTracks[nextTrackIdx].language || langCode);
+                setActiveSubLabel(vid.textTracks[nextTrackIdx].label || undefined);
+                refreshEmbeddedTracks();
+                showToast(`${vid.textTracks[nextTrackIdx].label || langCode.toUpperCase()} (${((cur + 1) % sameEmb.length) + 1}/${sameEmb.length})`);
+                return;
+              }
+            }
+            showToast(t("player.no_alt_subs"));
+          }}
           subDelaySec={subDelaySec}
           subPos={activeProfile.settings.subPos ?? 90}
           subScale={activeProfile.settings.subScale ?? 1.0}
@@ -2452,8 +2537,11 @@ export const App: React.FC = () => {
             const vid = videoRef.current;
             cleanupLiveSync();
             activeSubRawCuesRef.current = [];
+            activeSubUrlRef.current = null;
+            activeSubRef.current = null;
             setActiveSubCues([]);
             setActiveSubLabel(undefined);
+            setActiveSubSource(idx !== null ? "embedded" : "none");
             setSubAutoSyncStatus("");
             if (vid && vid.textTracks) {
               for (let i = 0; i < vid.textTracks.length; i++) {
@@ -2462,20 +2550,23 @@ export const App: React.FC = () => {
               if (idx !== null && vid.textTracks[idx]) {
                 const lang = vid.textTracks[idx].language || "";
                 setActiveSubLang(lang || null);
-                setTitleSubLang(activeProfile.id, session.item.id, lang || null);
+                setTitleSubLang(activeProfile.id, canonicalTitleKey(session.item.id, session.videoId), lang || null);
               }
             }
             refreshEmbeddedTracks();
           }}
           onSelectAddonSubtitle={(sub) => {
             activeSubAutoSyncedRef.current = false;
-      activeSubRawCuesRef.current = [];
-      cleanupLiveSync();
+            activeSubRawCuesRef.current = [];
+            cleanupLiveSync();
+            setTriedSubUrls((prev) => (prev.includes(sub.url) ? prev : [...prev, sub.url]));
             void loadAddonSubtitle(sub, addonSubtitles, true);
           }}
           onSelectSubOff={() => {
             cleanupLiveSync();
             activeSubRawCuesRef.current = [];
+            activeSubUrlRef.current = null;
+            activeSubRef.current = null;
             const vid = videoRef.current;
             if (vid && vid.textTracks) {
               for (let i = 0; i < vid.textTracks.length; i++) {
@@ -2485,8 +2576,9 @@ export const App: React.FC = () => {
             setActiveSubCues([]);
             setActiveSubLang(null);
             setActiveSubLabel(undefined);
+            setActiveSubSource("none");
             setSubAutoSyncStatus("");
-            setTitleSubLang(activeProfile.id, session.item.id, "off");
+            setTitleSubLang(activeProfile.id, canonicalTitleKey(session.item.id, session.videoId), "off");
             refreshEmbeddedTracks();
           }}
           onSubDelayChange={(delta) => {
@@ -2543,6 +2635,7 @@ export const App: React.FC = () => {
           onSubColorChange={(color) => handleUpdateSettings({ subColor: color })}
           onSpeedChange={(sp) => {
             setPlaybackSpeed(sp);
+            setTitleSpeed(activeProfile.id, canonicalTitleKey(session.item.id, session.videoId), sp);
             if (videoRef.current) videoRef.current.playbackRate = sp;
           }}
           onSkipActiveMarker={() => {
